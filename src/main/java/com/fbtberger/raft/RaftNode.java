@@ -2088,6 +2088,29 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
     }
 
     /**
+     * The node's half of the double dispatch with {@link StateMachine#beforeAppend}. Called
+     * under {@code lock} only, from {@link #entryForLocked}.
+     */
+    private final LeaderAppend leaderAppend = new LeaderAppend() {
+        @Override
+        public byte[] asSubmitted(StateMachine stateMachine, byte[] command) {
+            return command;
+        }
+
+        @Override
+        public byte[] prepared(LeaderPreparation stateMachine, byte[] command) {
+            // Under the lock: true for exactly the position this command is appended at.
+            byte[] prepared = stateMachine.prepare(new LeaderPreparation.Leadership(store.getCurrentTerm(),
+                    lastApplied.get() >= leaderNoOpIndex), command);
+            if (prepared == null) {
+                throw new IllegalStateException(
+                        stateMachine.getClass().getSimpleName() + ".prepare returned null");
+            }
+            return prepared;
+        }
+    };
+
+    /**
      * Builds the log entry for a client's command: chooses the state machine it is for
      * and, if that one asks for it, lets it prepare the command. Both ways of submitting
      * a command come through here, so neither can route or prepare differently.
@@ -2101,15 +2124,8 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
      */
     private LogEntry.Builder entryForLocked(String stateMachine, byte[] command) {
         StateMachine target = stateMachines.require(stateMachine);
-        byte[] prepared = command;
-        if (target instanceof LeaderPreparation preparation) {
-            // Under the lock: true for exactly the position this command is appended at.
-            prepared = preparation.prepare(new LeaderPreparation.Leadership(store.getCurrentTerm(),
-                    lastApplied.get() >= leaderNoOpIndex), command);
-            if (prepared == null) {
-                throw new IllegalStateException(target.getClass().getSimpleName() + ".prepare returned null");
-            }
-        }
+        // The state machine says which kind it is by the method of leaderAppend it calls.
+        byte[] prepared = target.beforeAppend(leaderAppend, command);
         LogEntry.Builder entry = LogEntry.newBuilder();
         if (target == stateMachines.application()) {
             entry.setCommand(ByteString.copyFrom(prepared));

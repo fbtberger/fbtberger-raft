@@ -68,7 +68,9 @@ For a quick API reference, see the
   named command is submitted
 - **Leader-side command preparation**: a state machine that also implements
   `LeaderPreparation` gets its commands on the leader only, before they are
-  appended, and what `prepare()` returns is what every server applies. It is the
+  appended, and what `prepare()` returns is what every server applies. The node
+  does not inspect the type: the state machine announces its kind through
+  `StateMachine.beforeAppend` (double dispatch with `LeaderAppend`). It is the
   one place a state machine may fix a non-deterministic value (clock,
   randomness) into a command; `fbtberger-common` builds its value issuer on it
   `prepare(Leadership, command)` also tells it the term it leads in and whether
@@ -141,6 +143,7 @@ fbtberger-raft/
     │       ├── StateMachineRegistry.java   # application + named state machines, snapshot sections
     │       ├── StateMachineRegistration.java # Spring bean type that adds a named state machine
     │       ├── LeaderPreparation.java      # optional leader-only hook before the append
+    │       ├── LeaderAppend.java           # the node's side of the double dispatch with StateMachine.beforeAppend
     │       ├── KeyValueStateMachine.java   # demo key-value store
     │       ├── ClientSessions.java         # replicated session table (exactly-once, §8)
     │       ├── RaftClientGrpcService.java  # client-facing gRPC adapter

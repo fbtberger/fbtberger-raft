@@ -45,6 +45,21 @@ public interface StateMachine {
     }
 
     /**
+     * Called on the leader for a command addressed to this state machine, under the Raft
+     * lock, between the leadership check and the append. Returns the command as it is to be
+     * appended.
+     *
+     * <p>This is the state machine's half of a double dispatch and not a hook: it only tells
+     * {@code append} which kind of state machine this is. A plain state machine keeps this
+     * default and its commands are appended as submitted. One that needs a look at its
+     * commands on the leader implements {@link LeaderPreparation}, which answers here for it.
+     * Do not override it anywhere else.
+     */
+    default byte[] beforeAppend(LeaderAppend append, byte[] command) {
+        return append.asSubmitted(this, command);
+    }
+
+    /**
      * Answers a read-only query against the current state, without going through
      * the log.
      *

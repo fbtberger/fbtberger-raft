@@ -11,11 +11,11 @@ package com.fbtberger.raft;
  * later handed to {@link StateMachine#apply(long, byte[])} on every server --
  * including the leader itself.
  *
- * <p>This is deliberately not part of {@link StateMachine}. Almost no state
- * machine needs it, and one that does not should not carry a method that invites
- * it to put a clock or a random number into its commands. {@code RaftNode} calls
- * {@link #prepare} only for commands addressed to a state machine that implements
- * this interface.
+ * <p>{@code prepare} is deliberately not part of {@link StateMachine}. Almost no
+ * state machine needs it, and one that does not should not carry a method that
+ * invites it to put a clock or a random number into its commands. A state machine
+ * that implements this interface announces itself to {@code RaftNode} through
+ * {@link #beforeAppend}; the node does not inspect its type.
  *
  * <p>This is the only place such a state machine may put something
  * non-deterministic into a command. {@code apply} runs on every server and must
@@ -39,7 +39,7 @@ package com.fbtberger.raft;
  * <p>An exception thrown here fails the client's request and appends nothing, and
  * so does a {@code null} result.
  */
-public interface LeaderPreparation {
+public interface LeaderPreparation extends StateMachine {
 
     /** Returns the command as it is to be appended to the log. */
     byte[] prepare(byte[] command);
@@ -78,5 +78,11 @@ public interface LeaderPreparation {
      */
     default byte[] prepare(Leadership leadership, byte[] command) {
         return prepare(command);
+    }
+
+    /** This state machine prepares: its half of the double dispatch with {@code RaftNode}. */
+    @Override
+    default byte[] beforeAppend(LeaderAppend append, byte[] command) {
+        return append.prepared(this, command);
     }
 }
