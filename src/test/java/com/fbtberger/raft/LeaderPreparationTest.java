@@ -175,6 +175,26 @@ class LeaderPreparationTest {
         assertEquals("1", sm.get("x"));
     }
 
+    @Test
+    void aStateMachineTellsTheNodeItsKindItself() {
+        List<String> called = new ArrayList<>();
+        LeaderAppend recording = new LeaderAppend() {
+            @Override public byte[] asSubmitted(StateMachine stateMachine, byte[] command) {
+                called.add("asSubmitted");
+                return command;
+            }
+            @Override public byte[] prepared(LeaderPreparation stateMachine, byte[] command) {
+                called.add("prepared");
+                return command;
+            }
+        };
+
+        new KeyValueStateMachine().beforeAppend(recording, utf8("SET x 1"));
+        new RecordingStateMachine(UnaryOperator.identity()).beforeAppend(recording, utf8("x"));
+
+        assertEquals(List.of("asSubmitted", "prepared"), called);
+    }
+
     // ---- helpers ---------------------------------------------------------
 
     private void startLeader(InMemoryStorage store, StateMachine sm) throws Exception {
