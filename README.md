@@ -70,7 +70,9 @@ For a quick API reference, see the
   `LeaderPreparation` gets its commands on the leader only, before they are
   appended, and what `prepare()` returns is what every server applies. The node
   does not inspect the type: the state machine announces its kind through
-  `StateMachine.beforeAppend` (double dispatch with `LeaderAppend`). It is the
+  `StateMachine.beforeAppend` (double dispatch with `LeaderAppend`). A preparing state
+  machine is also told when its command is in the leader's log (`appended`, before
+  replication and apply) and when the leader steps down (`leadershipLost`) It is the
   one place a state machine may fix a non-deterministic value (clock,
   randomness) into a command; `fbtberger-common` builds its value issuer on it
   `prepare(Leadership, command)` also tells it the term it leads in and whether

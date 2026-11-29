@@ -195,6 +195,99 @@ class LeaderPreparationTest {
         assertEquals(List.of("asSubmitted", "prepared"), called);
     }
 
+    @Test
+    void appendedIsToldAfterTheAppendAndBeforeTheApply() throws Exception {
+        List<String> events = new CopyOnWriteArrayList<>();
+        InMemoryStorage store = new InMemoryStorage();
+        startLeader(store, new TracingStateMachine(events, store, false));
+
+        node.submitCommand(utf8("x")).get(2, TimeUnit.SECONDS);
+
+        // On a single node the entry is committed and applied within the submission: the
+        // append has to be reported before that, or the report would come after the apply.
+        assertEquals(List.of("prepare x", "appended x! at " + store.getLastLogIndex(), "apply x!"), events);
+    }
+
+    @Test
+    void aCommandThatIsNotAppendedIsNotReportedAsAppended() throws Exception {
+        List<String> events = new CopyOnWriteArrayList<>();
+        InMemoryStorage store = new InMemoryStorage();
+        startLeader(store, new TracingStateMachine(events, store, true));
+
+        CompletableFuture<byte[]> future = node.submitCommand(utf8("x"));
+
+        assertThrows(ExecutionException.class, () -> future.get(2, TimeUnit.SECONDS));
+        assertEquals(List.of("prepare x"), events);
+    }
+
+    @Test
+    void aLeaderThatStepsDownTellsTheStateMachinesItPreparedFor() throws Exception {
+        List<String> events = new CopyOnWriteArrayList<>();
+        InMemoryStorage store = new InMemoryStorage();
+        startLeader(store, new TracingStateMachine(events, store, false));
+        node.submitCommand(utf8("x")).get(2, TimeUnit.SECONDS);
+        events.clear();
+
+        long termAsLeader = store.getCurrentTerm();
+        node.handleAppendEntries(com.fbtberger.raft.proto.AppendEntriesRequest.newBuilder()
+                .setTerm(store.getCurrentTerm() + 1).setLeaderId("n1")
+                .setPrevLogIndex(0).setPrevLogTerm(0).setLeaderCommit(0).build());
+
+        // Alone in its cluster the node is elected again at once, so its role says nothing;
+        // that it stepped down shows in the term and in what the state machine was told.
+        assertTrue(store.getCurrentTerm() > termAsLeader);
+        assertEquals(List.of("leadership lost"), events);
+    }
+
+    @Test
+    void aLeaderThatPreparedNothingHasNobodyToTell() throws Exception {
+        List<String> events = new CopyOnWriteArrayList<>();
+        InMemoryStorage store = new InMemoryStorage();
+        startLeader(store, new TracingStateMachine(events, store, false));
+
+        long termAsLeader = store.getCurrentTerm();
+        node.handleAppendEntries(com.fbtberger.raft.proto.AppendEntriesRequest.newBuilder()
+                .setTerm(store.getCurrentTerm() + 1).setLeaderId("n1")
+                .setPrevLogIndex(0).setPrevLogTerm(0).setLeaderCommit(0).build());
+
+        assertTrue(store.getCurrentTerm() > termAsLeader);
+        assertTrue(events.isEmpty());
+    }
+
+    /** Writes down what it is told, in order. Its prepare appends "!" or fails. */
+    private static final class TracingStateMachine implements StateMachine, LeaderPreparation {
+        private final List<String> events;
+        private final boolean failInPrepare;
+
+        private final InMemoryStorage store;
+
+        TracingStateMachine(List<String> events, InMemoryStorage store, boolean failInPrepare) {
+            this.events = events;
+            this.store = store;
+            this.failInPrepare = failInPrepare;
+        }
+
+        @Override public byte[] prepare(byte[] command) {
+            events.add("prepare " + text(command));
+            if (failInPrepare) {
+                throw new IllegalArgumentException("refused");
+            }
+            return concat(command, "!");
+        }
+        @Override public void appended(byte[] command) {
+            events.add("appended " + text(command) + " at " + store.getLastLogIndex());
+        }
+        @Override public void leadershipLost() { events.add("leadership lost"); }
+        @Override public byte[] apply(byte[] command) {
+            if (command.length > 0) {
+                events.add("apply " + text(command));
+            }
+            return command;
+        }
+        @Override public byte[] takeSnapshot() { return new byte[0]; }
+        @Override public void restoreSnapshot(byte[] snapshot) { }
+    }
+
     // ---- helpers ---------------------------------------------------------
 
     private void startLeader(InMemoryStorage store, StateMachine sm) throws Exception {

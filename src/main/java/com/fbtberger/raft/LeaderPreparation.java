@@ -80,6 +80,30 @@ public interface LeaderPreparation extends StateMachine {
         return prepare(command);
     }
 
+    /**
+     * The command this state machine prepared is now in the leader's log. Called under the
+     * same hold of the Raft lock as the {@code prepare} that returned it, after the append
+     * and before the entry is replicated or can be applied. Not called if the append failed.
+     *
+     * <p>For a state machine that keeps bookkeeping about its own unapplied entries (see
+     * {@link #prepare(Leadership, byte[])}): this, and not {@code prepare}, is where an entry
+     * is entered into it, so that a command that was prepared and then not appended leaves
+     * nothing behind. Must not throw.
+     *
+     * @param command the command as {@code prepare} returned it
+     */
+    default void appended(byte[] command) {
+    }
+
+    /**
+     * This server was leader, prepared at least one command for this state machine in that
+     * leadership, and has now lost it. Called under the Raft lock at the moment it steps down.
+     * Whatever the state machine remembers about entries it prepared is void from here on:
+     * those not yet applied may never be.
+     */
+    default void leadershipLost() {
+    }
+
     /** This state machine prepares: its half of the double dispatch with {@code RaftNode}. */
     @Override
     default byte[] beforeAppend(LeaderAppend append, byte[] command) {
