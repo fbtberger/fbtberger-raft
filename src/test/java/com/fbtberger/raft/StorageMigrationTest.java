@@ -18,6 +18,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -211,14 +212,46 @@ class StorageMigrationTest {
     // ── the factory ──────────────────────────────────────────────────────────
 
     @Test
-    void theDefaultIsBerkeleyDb() {
-        // v113 defaulted to WAL on intuition; the benchmarks put it back. BDB recovers 7.8x faster
-        // at 50k entries and writes 2.2x faster.
-        assertEquals(StorageType.BDB, StorageType.parse(null));
-        assertEquals(StorageType.BDB, StorageType.parse(""));
+    void theDefaultIsTheWal() {
+        assertEquals(StorageType.WAL, StorageType.parse(null));
+        assertEquals(StorageType.WAL, StorageType.parse(""));
+        assertEquals(StorageType.WAL, StorageType.parse("  "));
         assertEquals(StorageType.WAL, StorageType.parse("wal"));
         assertEquals(StorageType.BDB, StorageType.parse("BDB"));
         assertEquals(StorageType.MEMORY, StorageType.parse(" memory "));
+    }
+
+    /**
+     * The node that ran on the old default: {@code .jdb} files, no WAL, and no
+     * {@code raft.storage.type} set. After the default changed it must come up on the WAL with
+     * everything it had, and its Berkeley DB files must still be there.
+     */
+    @Test
+    void aNodeLeftOnTheOldDefaultIsCarriedOverToTheWal() {
+        try (RaftStorage bdb = new BerkeleyDbStorage(dataDir.toFile())) {
+            bdb.appendEntries(entries(1, 25, 3));
+            bdb.setTermAndVote(4, "node2");
+        }
+
+        try (RaftStorage opened = RaftStorageFactory.open((String) null, dataDir)) {
+            assertInstanceOf(WalStorage.class, opened);
+            assertEquals(25, opened.getLastLogIndex());
+            assertEquals(3, opened.getLastLogTerm());
+            assertEquals(4, opened.getCurrentTerm());
+            assertEquals("node2", opened.getVotedFor());
+        }
+        assertTrue(hasFile(name -> name.endsWith(".jdb")), "the Berkeley DB log stays as a fallback");
+
+        // The second start finds the WAL current and copies nothing.
+        assertFalse(StorageMigration.reconcile(StorageType.WAL, dataDir));
+    }
+
+    /** Berkeley DB is still there for whoever asks for it by name. */
+    @Test
+    void berkeleyDbRemainsSelectable() {
+        try (RaftStorage opened = RaftStorageFactory.open("bdb", dataDir)) {
+            assertInstanceOf(BerkeleyDbStorage.class, opened);
+        }
     }
 
     @Test

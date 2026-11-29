@@ -50,9 +50,9 @@ import java.util.List;
  * <h2>Bean lifecycle</h2>
  * <ul>
  *   <li>{@link RaftConfig} is loaded first; every other bean depends on it.</li>
- *   <li>{@link RaftStorage} (backed by Berkeley DB) is opened next and registered
- *       with {@code destroyMethod = "close"} so Spring flushes and closes the
- *       database when the context is shut down.</li>
+ *   <li>{@link RaftStorage} (the segmented WAL unless configured otherwise) is opened
+ *       next and registered with {@code destroyMethod = "close"} so Spring flushes and
+ *       closes it when the context is shut down.</li>
  *   <li>{@link RaftNode} is constructed after storage and state machine are ready,
  *       and is shut down ({@code destroyMethod = "shutdown"}) before storage is
  *       closed, ensuring no in-flight writes are lost.</li>
@@ -76,18 +76,18 @@ public class RaftNodeConfiguration {
     }
 
     /**
-     * The storage backend. {@code raft.storage.type} = {@code bdb} (default) | {@code wal} |
+     * The storage backend. {@code raft.storage.type} = {@code wal} (default) | {@code bdb} |
      * {@code memory}.
      *
-     * <p>Was a hard-coded {@code new BerkeleyDbStorage(...)}; v113 made it a property and briefly
-     * defaulted to the WAL, until the benchmarks said otherwise (see {@link RaftStorageFactory}).
+     * <p>Was a hard-coded {@code new BerkeleyDbStorage(...)}; v113 made it a property. The default
+     * is the segmented WAL (see {@link RaftStorageFactory} for the history and the benchmarks).
      * Selecting a backend migrates from the other one first if that one's log is further ahead —
      * the on-disk log plus the latest snapshot ARE the persistence, so a backend swap without a
      * migration is data loss dressed up as a config change.
      */
     @Bean(destroyMethod = "close")
     public RaftStorage raftStorage(RaftConfig config,
-                                   @Value("${raft.storage.type:bdb}") String storageType) {
+                                   @Value("${raft.storage.type:wal}") String storageType) {
         return RaftStorageFactory.open(storageType, config.dataDir());
     }
 

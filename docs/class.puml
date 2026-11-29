@@ -126,6 +126,7 @@ enum "ServerRole" as Role {
     LEADER
 }
 
+class "WalStorage" as WAL
 class "BerkeleyDbStorage" as BDB
 class "InMemoryStorage" as IMS
 class "KeyValueStateMachine" as KV
@@ -149,6 +150,7 @@ Node --> Metrics
 Node --> Role
 Config --> Timeouts
 
+Storage <|.. WAL
 Storage <|.. BDB
 Storage <|.. IMS
 SM <|.. KV
