@@ -28,7 +28,7 @@ The project implements:
 - **Copy-on-write, streaming snapshotting** (§5.1): `prepareSnapshotWriter()` captures state under the lock; a background thread streams it to disk, and it is sent and restored chunk by chunk
 - **Named state machines**: `StateMachineRegistry` holds the application state machine and named ones beside it; a `NamedCommand` log entry is applied by exactly the state machine it names, and each has its own snapshot section. A state machine that implements `LeaderPreparation` sees its commands on the leader before the append. The node does not test for the interface: it calls `StateMachine.beforeAppend(LeaderAppend, command)`, and the state machine answers with `asSubmitted` or, if it is a `LeaderPreparation`, with `prepared` (double dispatch). A preparing state machine is told `appended(command)` once its command is in the leader's log, under the same hold of the lock and before the entry is replicated or applied, and `leadershipLost()` when the leader steps down, so that what it remembers about its own unapplied entries is entered only for entries that exist and is dropped at once when it is void. `prepare(Leadership, command)` hands it the leader's term and whether the leader has applied the no-op of that term, both read under the lock that covers the append, so it can refuse a command there by throwing and nothing is appended. The other features sit in front of this routing or behind it: a session decides whether a command is a repeat before it is routed, so one client numbers its commands across all state machines; a follower read names its state machine like any query; the snapshot container is written and restored section by section as a stream (each section is spooled to a temporary file because its length precedes it); and a witness replaces the whole registry, so it applies an entry for any name and keeps none of it
 - **Transport abstraction**: pluggable gRPC, Netty TCP, and Hadoop RPC with per-RPC timeouts and TLS/mTLS
-- **Storage**: BerkeleyDB JE, append-only WAL, or in-memory (pluggable via `RaftStorage`)
+- **Storage**: append-only WAL (default), BerkeleyDB JE, or in-memory (pluggable via `RaftStorage`)
 - **Observability**: SLF4J/Logback logging, Micrometer metrics (Prometheus + JMX), health checks, JMX MBean
 
 \newpage
@@ -39,7 +39,7 @@ The project implements:
 
 Each Raft node runs as a single JVM process. The **RaftNode** class owns the
 consensus algorithm. It delegates durable storage to **RaftStorage** (backed by
-Berkeley DB JE, a segmented WAL, or in-memory for tests), state machine
+a segmented WAL by default, Berkeley DB JE, or in-memory for tests), state machine
 operations to **StateMachine**, and peer communication to the **Transport**
 abstraction layer.
 
@@ -667,9 +667,30 @@ Three `RaftStorage` implementations are available:
 
 | Implementation | Durability | Use case |
 |----------------|-----------|----------|
-| `BerkeleyDbStorage` | fsync (COMMIT\_SYNC) | Production default |
-| `WalStorage` | Append-only WAL + fsync | Lightweight alternative |
-| `InMemoryStorage` | None | Tests and demos |
+| `WalStorage` | Append-only WAL + fsync | Default |
+| `BerkeleyDbStorage` | fsync (COMMIT\_SYNC) | Alternative, `raft.storage.type=bdb` |
+| `InMemoryStorage` | None | Tests and demos, `raft.storage.type=memory` |
+
+The backend is chosen by the property `raft.storage.type` (`wal`, `bdb` or `memory`),
+read by `RaftNodeConfiguration` and resolved by `RaftStorageFactory`. Without the
+property a node runs on the WAL. An unknown value stops the start.
+
+**Changing the backend is a data migration.** Before a backend is opened,
+`StorageMigration.reconcile` compares the two logs in the data directory with Raft's
+own test (higher last term, then longer log). If the other backend is ahead, its log,
+term, vote and snapshot are copied into the one being opened; a stale log in the
+target is moved to `superseded-<type>-<timestamp>/` first, and the source files stay
+in place. This runs on every start and copies nothing once the opened backend is
+current. A node that ran on the former default (Berkeley DB) and is started without
+`raft.storage.type` is therefore carried over to the WAL on its first start; to keep
+it on Berkeley DB, set `raft.storage.type=bdb`.
+
+Berkeley DB was the default before. The JMH benchmarks (`StorageBenchmark`) measured
+it ahead of the WAL: recovery at 50 000 entries 49 ms against 378 ms, appends with
+blocking fsync 337 ms against 737 ms, with deferred fsync 303 ms against 356 ms. The
+WAL's recovery is linear in the entries kept, which snapshots bound. The WAL is the
+default by project decision (November 2026); Berkeley DB remains selectable for
+deployments that need those numbers.
 
 **WalStorage** uses segmented append-only files (`wal-NNNNNN.log`) with CRC32-checked
 frames (`[4B length][4B CRC32][protobuf bytes]`). Each segment has a configurable

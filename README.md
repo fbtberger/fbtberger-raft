@@ -5,8 +5,8 @@ Ongaro & Ousterhout's *"In Search of an Understandable Consensus Algorithm"* and
 the PhD dissertation *"Consensus: Bridging Theory and Practice"*.
 
 RPCs are defined with Protocol Buffers and transported over a pluggable transport
-layer (gRPC, Netty TCP, or Hadoop RPC); persistent state is stored in Berkeley DB
-Java Edition with synchronous durability. Logging uses SLF4J/Logback; observability
+layer (gRPC, Netty TCP, or Hadoop RPC); persistent state is stored in a segmented
+write-ahead log by default, with Berkeley DB Java Edition as an alternative. Logging uses SLF4J/Logback; observability
 is provided via Micrometer/Prometheus metrics.
 
 For a detailed system architecture with UML diagrams, see
@@ -85,9 +85,10 @@ For a quick API reference, see the
 - **Health checks**: `/health` (liveness) and `/ready` (readiness) HTTP endpoints
 - **SLF4J/Logback** structured logging
 - **Durable storage** behind a `RaftStorage` interface:
-  - `BerkeleyDbStorage` — Berkeley DB JE with synchronous commit
-  - `WalStorage` — segmented append-only WAL with CRC32 frame checksums,
+  - `WalStorage` (default) — segmented append-only WAL with CRC32 frame checksums,
     configurable max segment size (default 64 MB), and crash recovery
+  - `BerkeleyDbStorage` — Berkeley DB JE with synchronous commit, selected with
+    `-Draft.storage.type=bdb`
   - `InMemoryStorage` — non-durable, for tests/demos
 - **Linearizable reads**:
   - ReadIndex protocol: `readIndex()` confirms leadership with a majority

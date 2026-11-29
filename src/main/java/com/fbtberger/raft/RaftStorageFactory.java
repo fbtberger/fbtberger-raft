@@ -15,9 +15,12 @@ import java.util.Locale;
  * <p>Making it configurable matters more than which one is the default: a choice that can only be
  * changed by editing two source files in two repositories is not really a choice.
  *
- * <h2>The default is {@link StorageType#BDB} — and this time there are numbers</h2>
- * v113 switched the default to the WAL on the assumption that appending to a log must beat a B-tree.
- * The JMH benchmarks (v112/v114), run on the machine the cluster actually runs on, say otherwise:
+ * <h2>The default is {@link StorageType#WAL}</h2>
+ * The segmented write-ahead log is the standard Raft log: a node that sets no
+ * {@code raft.storage.type} runs on it. Berkeley DB stays available as {@code bdb}.
+ *
+ * <p>The default has moved before. v113 chose the WAL, and the JMH benchmarks (v112/v114), run on
+ * the machine the cluster runs on, then moved it back to Berkeley DB:
  *
  * <pre>
  *   recovery @ 50k entries   WAL 378 ms   BDB  49 ms    BDB 7.8x   (WAL is linear; BDB is not)
@@ -25,13 +28,16 @@ import java.util.Locale;
  *   append, deferred fsync   WAL 356 ms   BDB 303 ms    BDB 1.2x
  * </pre>
  *
- * Berkeley DB wins on every axis measured. The WAL scans every entry to recover; Berkeley DB opens
- * a B-tree. So the default goes back, on evidence this time rather than on intuition — which is
- * what the benchmarks were built for, and they earned their keep by contradicting the person who
- * wrote them.
+ * Those numbers still stand, and they are the reason {@code bdb} remains selectable. The WAL is
+ * the default by project decision (November 2026). It keeps the log in plain segment files with
+ * CRC-checked frames and needs no embedded database. Its recovery scan is linear in the entries
+ * kept, and snapshots (§7) bound that number; deferred fsync (§10.2.1) halves its write cost.
  *
- * <p>(The deferred-fsync machinery of §10.2.1 is vindicated either way: it halves the WAL's write
- * cost. It simply does less for Berkeley DB, which already groups its writes.)
+ * <h2>An existing Berkeley DB node moves over by itself</h2>
+ * A node that ran on the old default has {@code .jdb} files and no WAL. Started without
+ * {@code raft.storage.type}, it now opens the WAL, and {@link StorageMigration#reconcile} copies
+ * log, term, vote and snapshot across first. The {@code .jdb} files are left where they are. To
+ * keep such a node on Berkeley DB, set {@code raft.storage.type=bdb} explicitly.
  *
  * <h2>Changing the backend is a data migration</h2>
  * Selecting a backend runs {@link StorageMigration#reconcile} first, in EITHER direction. The
@@ -45,15 +51,15 @@ public final class RaftStorageFactory {
     private RaftStorageFactory() { }
 
     public enum StorageType {
-        /** Segmented write-ahead log. */
+        /** Segmented write-ahead log. The default. */
         WAL,
-        /** Berkeley DB JE. The default — see the class javadoc for the numbers. */
+        /** Berkeley DB JE — see the class javadoc for the numbers. */
         BDB,
         /** No disk at all — tests and demos only; a cluster on this loses everything on restart. */
         MEMORY;
 
         public static StorageType parse(String raw) {
-            if (raw == null || raw.isBlank()) return BDB;
+            if (raw == null || raw.isBlank()) return WAL;
             try {
                 return valueOf(raw.trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {

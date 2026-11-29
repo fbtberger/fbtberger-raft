@@ -8,7 +8,7 @@ package "Raft Node Process" {
     [RaftServer\n(main + CLI)] as Server
     [RaftNode\n(consensus algorithm)] as Node
     [StateMachine\n(KeyValueStateMachine)] as SM
-    [RaftStorage\n(BerkeleyDbStorage)] as Storage
+    [RaftStorage\n(WalStorage)] as Storage
     [RaftMetrics\n(Micrometer/Prometheus)] as Metrics
 
     package "Transport Layer" {

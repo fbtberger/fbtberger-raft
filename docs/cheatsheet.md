@@ -250,8 +250,8 @@ All transports wrapped with `TimeoutTransport` automatically. gRPC and Netty sup
 
 | Class | Durability | Use |
 |-------|-----------|-----|
-| `BerkeleyDbStorage` | fsync | Production default |
-| `WalStorage` | Segmented WAL + CRC32 | Lightweight alternative |
+| `WalStorage` | Segmented WAL + CRC32 | Default |
+| `BerkeleyDbStorage` | fsync | `-Draft.storage.type=bdb` |
 | `InMemoryStorage` | None | Tests only |
 
 ```java
