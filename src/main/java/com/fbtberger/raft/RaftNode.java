@@ -2103,7 +2103,9 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
         StateMachine target = stateMachines.require(stateMachine);
         byte[] prepared = command;
         if (target instanceof LeaderPreparation preparation) {
-            prepared = preparation.prepare(command);
+            // Under the lock: true for exactly the position this command is appended at.
+            prepared = preparation.prepare(new LeaderPreparation.Leadership(store.getCurrentTerm(),
+                    lastApplied.get() >= leaderNoOpIndex), command);
             if (prepared == null) {
                 throw new IllegalStateException(target.getClass().getSimpleName() + ".prepare returned null");
             }

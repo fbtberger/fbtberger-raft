@@ -255,13 +255,65 @@ class ReadIndexBarrierTest {
         assertFalse(read.isDone());
     }
 
+    // ── what the leader tells LeaderPreparation ──────────────────────────────
+
+    /** Records the leadership each prepare was told; applies nothing of interest. */
+    private static final class PreparingStateMachine implements StateMachine, LeaderPreparation {
+        final java.util.List<Leadership> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override public byte[] prepare(byte[] command) {
+            throw new AssertionError("RaftNode must call prepare(Leadership, byte[])");
+        }
+        @Override public byte[] prepare(Leadership leadership, byte[] command) {
+            told.add(leadership);
+            return command;
+        }
+        @Override public byte[] apply(byte[] command) { return command; }
+        @Override public byte[] takeSnapshot() { return new byte[0]; }
+        @Override public void restoreSnapshot(byte[] snapshot) { }
+    }
+
+    /**
+     * A state machine that decides in prepare whether a command may be appended compares the
+     * command with what it has applied. Right after an election that is not enough: the log
+     * may hold entries of the previous leader that are committed but not applied here yet.
+     * The leader says so, and says when it is over.
+     */
+    @Test
+    void prepareIsToldWhetherTheLeaderHasAppliedItsOwnNoOp() throws Exception {
+        PreparingStateMachine sm = new PreparingStateMachine();
+        peersStartSilent = true;             // votes are granted, the no-op is not acknowledged
+        startLeader(sm, false);
+
+        node.submitCommand("before".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        assertEquals(1, sm.told.size());
+        assertFalse(sm.told.get(0).caughtUp(), "the no-op of this term is not committed, let alone applied");
+
+        peers.get("n2").acknowledge();
+        await().atMost(OK, TimeUnit.MILLISECONDS).until(() -> node.appliedIndex() >= 2);
+        node.submitCommand("after".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        assertEquals(2, sm.told.size());
+        assertTrue(sm.told.get(1).caughtUp());
+        assertEquals(sm.told.get(0).term(), sm.told.get(1).term(), "one unbroken leadership, one term");
+        assertTrue(sm.told.get(0).term() >= 1);
+    }
+
+    /** Whether a peer created from now on withholds its acknowledgements from the start. */
+    private volatile boolean peersStartSilent;
+
     private void startLeader() throws Exception {
+        startLeader(new KeyValueStateMachine(), true);
+    }
+
+    private void startLeader(StateMachine stateMachine, boolean awaitOwnNoOp) throws Exception {
         RaftConfig config = configFor("n1", Map.of(
                 "n1", ADDRESS_OF.get("n1"),
                 "n2", ADDRESS_OF.get("n2"),
                 "n3", ADDRESS_OF.get("n3")));
 
-        node = new RaftNode(config, new InMemoryStorage(), new KeyValueStateMachine(),
+        node = new RaftNode(config, new InMemoryStorage(), stateMachine,
                 this::connect, RaftMetrics.noop());
         node.start();
 
@@ -275,8 +327,10 @@ class ReadIndexBarrierTest {
         // addLearner()/setConfiguration() below fail with "leader has not yet committed an entry in
         // its current term". Correct behaviour on the node's part — and a rule the harness has to
         // respect rather than trip over.
-        await().atMost(5, TimeUnit.SECONDS)
-                .until(() -> node.appliedIndex() >= 1);
+        if (awaitOwnNoOp) {
+            await().atMost(5, TimeUnit.SECONDS)
+                    .until(() -> node.appliedIndex() >= 1);
+        }
     }
 
     /** Peers stop acknowledging: they stay reachable, they simply say nothing. */
@@ -288,7 +342,13 @@ class ReadIndexBarrierTest {
     }
 
     private RaftTransport connect(String address) {
-        return peers.computeIfAbsent(idOf(address), ScriptedPeer::new);
+        return peers.computeIfAbsent(idOf(address), id -> {
+            ScriptedPeer peer = new ScriptedPeer(id);
+            if (peersStartSilent) {
+                peer.goSilent();
+            }
+            return peer;
+        });
     }
 
     private static RaftConfig configFor(String selfId, Map<String, String> members) throws Exception {
