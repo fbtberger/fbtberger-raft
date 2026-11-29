@@ -872,6 +872,9 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
         }
         pendingReadBarriers.clear();
         failUncommittedClientRequestsLocked();
+        if (previousRole == ServerRole.LEADER) {
+            tellLeadershipLostLocked();
+        }
         // oldConfiguration is NOT cleared here. It mirrors the latest configuration entry in the
         // log, and stepping down does not change the log: a server that is in C_old,new stays in
         // it, as a follower and as a candidate, until an entry says otherwise. Clearing it here
@@ -2010,7 +2013,7 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
                 metrics.clientRejected();
                 return failedFuture(e);
             }
-            return appendAndReplicateLocked(entry);
+            return appendPreparedLocked(entry);
         } finally {
             lock.unlock();
         }
@@ -2078,7 +2081,7 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
                 metrics.clientRejected();
                 return failedFuture(e);
             }
-            return appendAndReplicateLocked(entry
+            return appendPreparedLocked(entry
                     .setClientId(clientId)
                     .setSequence(sequence)
                     .setAckedSequence(ackedSequence));
@@ -2106,9 +2109,55 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
                 throw new IllegalStateException(
                         stateMachine.getClass().getSimpleName() + ".prepare returned null");
             }
+            preparedUnderThisLeadership.add(stateMachine);
+            justPrepared = stateMachine;
             return prepared;
         }
     };
+
+    /**
+     * The state machines that prepared a command since this node last became leader: the ones
+     * to tell when the leadership is lost. Guarded by {@code lock}.
+     */
+    private final java.util.Set<LeaderPreparation> preparedUnderThisLeadership =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    /**
+     * The state machine that prepared the command {@link #entryForLocked} has just built an
+     * entry for, {@code null} if it needed no preparation. Taken by the submission that
+     * appends the entry. Guarded by {@code lock}.
+     */
+    private LeaderPreparation justPrepared;
+
+    /**
+     * Appends a client's entry and tells the state machine that prepared it, at the one point
+     * where the entry is in this leader's log and nothing has been done with it yet: before it
+     * is replicated and before it can be committed and applied (on a single node that happens
+     * within this call). Caller must hold {@code lock}.
+     */
+    private CompletableFuture<byte[]> appendPreparedLocked(LogEntry.Builder entry) {
+        LeaderPreparation preparedBy = justPrepared;
+        justPrepared = null;
+        if (preparedBy == null) {
+            return appendAndReplicateLocked(entry, null);
+        }
+        byte[] command = (entry.hasNamedCommand() ? entry.getNamedCommand().getCommand() : entry.getCommand())
+                .toByteArray();
+        return appendAndReplicateLocked(entry, () -> preparedBy.appended(command));
+    }
+
+    /** Tells every state machine that prepared under the leadership just lost. Holds {@code lock}. */
+    private void tellLeadershipLostLocked() {
+        for (LeaderPreparation stateMachine : preparedUnderThisLeadership) {
+            try {
+                stateMachine.leadershipLost();
+            } catch (RuntimeException e) {
+                LOG.warn("{}.leadershipLost failed", stateMachine.getClass().getSimpleName(), e);
+            }
+        }
+        preparedUnderThisLeadership.clear();
+        justPrepared = null;
+    }
 
     /**
      * Builds the log entry for a client's command: chooses the state machine it is for
@@ -2124,6 +2173,7 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
      */
     private LogEntry.Builder entryForLocked(String stateMachine, byte[] command) {
         StateMachine target = stateMachines.require(stateMachine);
+        justPrepared = null;
         // The state machine says which kind it is by the method of leaderAppend it calls.
         byte[] prepared = target.beforeAppend(leaderAppend, command);
         LogEntry.Builder entry = LogEntry.newBuilder();
@@ -3049,6 +3099,14 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
 
     /** Appends entryBuilder as the next log entry and replicates it to every current peer. Caller must hold {@code lock}. */
     private CompletableFuture<byte[]> appendAndReplicateLocked(LogEntry.Builder entryBuilder) {
+        return appendAndReplicateLocked(entryBuilder, null);
+    }
+
+    /**
+     * @param onAppended run once the entry is in this leader's log, before it is replicated or
+     *                   can be applied; not run if the append fails. May be {@code null}.
+     */
+    private CompletableFuture<byte[]> appendAndReplicateLocked(LogEntry.Builder entryBuilder, Runnable onAppended) {
         long index = store.getLastLogIndex() + 1;
         long appendTerm = store.getCurrentTerm();
         LogEntry entry = entryBuilder.setIndex(index).setTerm(appendTerm).build();
@@ -3059,8 +3117,13 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
         // §10.2.1: write the entry so it's readable for replication but
         // defer the fsync — replication starts in parallel with the disk
         // sync, and leaderDiskMatchIndex advances when the sync completes.
-        store.appendEntriesDeferSync(List.of(entry)).thenRun(() ->
-                onLeaderDiskSyncComplete(index, appendTerm));
+        CompletableFuture<Void> synced = store.appendEntriesDeferSync(List.of(entry));
+        if (onAppended != null) {
+            // Before the sync is acted on: with a storage that syncs at once, a single node
+            // commits and applies the entry in the very next statement.
+            onAppended.run();
+        }
+        synced.thenRun(() -> onLeaderDiskSyncComplete(index, appendTerm));
 
         if (entry.hasConfiguration()) {
             // §6: the latest configuration in our log governs immediately,
