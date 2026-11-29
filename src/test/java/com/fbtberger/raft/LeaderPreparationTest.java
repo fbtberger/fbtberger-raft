@@ -105,6 +105,50 @@ class LeaderPreparationTest {
     }
 
     @Test
+    void prepareIsToldTheTermItsLeaderLeadsIn() throws Exception {
+        List<LeaderPreparation.Leadership> told = new CopyOnWriteArrayList<>();
+        StateMachine sm = new ToldStateMachine(told);
+        InMemoryStorage store = new InMemoryStorage();
+        startLeader(store, sm);
+
+        node.submitCommand(utf8("one")).get(2, TimeUnit.SECONDS);
+        node.submitCommand(utf8("two")).get(2, TimeUnit.SECONDS);
+
+        assertEquals(2, told.size());
+        assertEquals(store.getCurrentTerm(), told.get(0).term());
+        assertEquals(told.get(0).term(), told.get(1).term());
+        assertTrue(told.get(1).caughtUp(), "the first command was applied, so the no-op before it was");
+    }
+
+    @Test
+    void aStateMachineThatOnlyKnowsTheOldPrepareIsStillAsked() throws Exception {
+        RecordingStateMachine sm = new RecordingStateMachine(UnaryOperator.identity());
+        startLeader(new InMemoryStorage(), sm);
+
+        node.submitCommand(utf8("as before")).get(2, TimeUnit.SECONDS);
+
+        assertEquals(List.of("as before"), sm.prepared);
+    }
+
+    /** Records the leadership it was told; otherwise echoes. */
+    private static final class ToldStateMachine implements StateMachine, LeaderPreparation {
+        private final List<Leadership> told;
+
+        ToldStateMachine(List<Leadership> told) {
+            this.told = told;
+        }
+
+        @Override public byte[] prepare(byte[] command) { return command; }
+        @Override public byte[] prepare(Leadership leadership, byte[] command) {
+            told.add(leadership);
+            return command;
+        }
+        @Override public byte[] apply(byte[] command) { return command; }
+        @Override public byte[] takeSnapshot() { return new byte[0]; }
+        @Override public void restoreSnapshot(byte[] snapshot) { }
+    }
+
+    @Test
     void aFollowerNeverPrepares() throws Exception {
         RecordingStateMachine sm = new RecordingStateMachine(UnaryOperator.identity());
         node = new RaftNode(config("f1", "other1", "other2"), new InMemoryStorage(), sm,

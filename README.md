@@ -71,6 +71,9 @@ For a quick API reference, see the
   appended, and what `prepare()` returns is what every server applies. It is the
   one place a state machine may fix a non-deterministic value (clock,
   randomness) into a command; `fbtberger-common` builds its value issuer on it
+  `prepare(Leadership, command)` also tells it the term it leads in and whether
+  the leader has applied its own no-op, so a state machine can refuse a command
+  before the append (for example on a version conflict) by throwing
 - **Transport abstraction layer**: pluggable gRPC, Netty TCP, and Hadoop RPC
   implementations, with per-RPC configurable timeouts and TLS/mTLS support
 - **Prometheus metrics + JMX**: counters, timers, and gauges published to both

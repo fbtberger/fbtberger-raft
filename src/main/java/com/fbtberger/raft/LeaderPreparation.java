@@ -43,4 +43,40 @@ public interface LeaderPreparation {
 
     /** Returns the command as it is to be appended to the log. */
     byte[] prepare(byte[] command);
+
+    /**
+     * What the leader knows about its own leadership at the moment it prepares a command.
+     * Both values are read under the Raft lock that also covers the append, so they are true
+     * for exactly the log position the prepared command gets.
+     *
+     * @param term     the term this server leads in. Commands prepared under the same term
+     *                 were appended by one unbroken leadership, in the order they were
+     *                 prepared. A different term means the leadership was lost in between:
+     *                 what was prepared under an earlier term and has not been applied since
+     *                 may never be.
+     * @param caughtUp whether this leader has applied the first entry of its own term (the
+     *                 no-op it appends on election), and with it every entry of earlier terms
+     *                 in its log. While this is {@code false} the log may hold entries of an
+     *                 earlier leader that this server's state machine has not seen yet. Once
+     *                 it is {@code true}, every entry the state machine has not applied was
+     *                 appended by this leader in this term.
+     */
+    record Leadership(long term, boolean caughtUp) {}
+
+    /**
+     * Like {@link #prepare(byte[])}, with what the leader knows about its leadership.
+     * {@code RaftNode} calls this method; the default hands the command to
+     * {@link #prepare(byte[])}.
+     *
+     * <p>For a state machine that decides here whether a command may be appended at all:
+     * one that compares what the command was built on with what it has applied and with
+     * what it has prepared since. Such a state machine has to know that no entry of another
+     * leader lies unapplied in the log ({@link Leadership#caughtUp()}), and has to forget
+     * what it prepared under an earlier term ({@link Leadership#term()}). The bookkeeping it
+     * keeps for that is not replicated state: it is lost with the leadership and must be.
+     * The obligations above hold here as well; throwing is how the command is refused.
+     */
+    default byte[] prepare(Leadership leadership, byte[] command) {
+        return prepare(command);
+    }
 }
