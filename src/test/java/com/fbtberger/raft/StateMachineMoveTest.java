@@ -41,6 +41,7 @@ class StateMachineMoveTest {
     private static final String ALICE = "calendar.alice";
 
     private final List<RaftNode> nodes = new ArrayList<>();
+    private final List<StateMachineCatalog> catalogs = new ArrayList<>();
 
     @AfterEach
     void tearDown() {
@@ -163,6 +164,24 @@ class StateMachineMoveTest {
     }
 
     @Test
+    void theCatalogTellsWhereANameHasGone() throws Exception {
+        RaftNode g1 = startLeader("g1n1", new InMemoryStorage(), new Calendars());
+        StateMachineCatalog catalog = catalogs.get(0);
+        assertTrue(catalog.entry(ALICE).isEmpty());
+
+        submit(g1, StateMachineCatalog.register(ALICE, "calendar", utf8("p")));
+        assertEquals(CatalogEntry.Status.ACTIVE, catalog.entry(ALICE).orElseThrow().status());
+        submit(g1, StateMachineCatalog.freeze(ALICE, "g2"));
+        assertEquals(CatalogEntry.Status.FROZEN, catalog.entry(ALICE).orElseThrow().status());
+        submit(g1, StateMachineCatalog.retire(ALICE, "g2"));
+
+        CatalogEntry gone = catalog.entry(ALICE).orElseThrow();
+        assertEquals(CatalogEntry.Status.RETIRED, gone.status());
+        assertEquals("g2", gone.redirect());
+        assertEquals(gone, g1.catalogEntry(ALICE).orElseThrow());
+    }
+
+    @Test
     void chunksOutOfOrderAndAWrongSectionAreRefusedBeforeTheLog() throws Exception {
         InMemoryStorage store = new InMemoryStorage();
         RaftNode node = startLeader("n1", store, new Calendars());
@@ -264,7 +283,9 @@ class StateMachineMoveTest {
     }
 
     private RaftNode startLeader(String id, InMemoryStorage store, Calendars calendars) throws Exception {
-        RaftNode node = new RaftNode(config(id, false), store, registry(calendars), addr -> null, RaftMetrics.noop());
+        StateMachineRegistry registry = registry(calendars);
+        catalogs.add(registry.catalog().orElseThrow());
+        RaftNode node = new RaftNode(config(id, false), store, registry, addr -> null, RaftMetrics.noop());
         nodes.add(node);
         node.start();
         Await.until("single node becomes leader", 2_000, () -> node.role() == ServerRole.LEADER);

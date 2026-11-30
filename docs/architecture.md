@@ -415,7 +415,10 @@ append. An entry that was already in the log is refused at apply, stays in the l
 changes nothing and is not recorded in the client session. A retired name is never
 given out again. Over gRPC the refusal arrives as `closed_reason` and `redirect` in
 `SubmitResponse` and `QueryResponse`; `RaftClient` stops at the first such answer
-instead of walking on, and `RaftClientException.closed()` is true.
+instead of walking on, and `RaftClientException.closed()` is true. An application
+in the same process asks `RaftNode.catalogEntry(name)` (or `StateMachineCatalog.entry`)
+for what this server's catalog holds for a name, status and redirect included, from
+any thread.
 
 **Snapshots.** The container format is unchanged. Sections stand in this order: the
 application, the names fixed at start (the catalog among them), then the attached

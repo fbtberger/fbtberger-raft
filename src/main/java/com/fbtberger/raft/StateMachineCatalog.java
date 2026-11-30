@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -100,6 +101,8 @@ public final class StateMachineCatalog implements LeaderPreparation {
     private final TreeMap<String, List<ByteString>> imports = new TreeMap<>();
     /** What {@link #read} hands out: replaced, never changed, after every change of the list. */
     private volatile CatalogSnapshot published = CatalogSnapshot.getDefaultInstance();
+    /** The entries by name for {@link #entry}: replaced like {@link #published}. */
+    private volatile Map<String, CatalogEntry> lookup = Map.of();
     private StateMachineRegistry registry;
 
     public StateMachineCatalog(List<StateMachineProvider> providers) {
@@ -465,6 +468,15 @@ public final class StateMachineCatalog implements LeaderPreparation {
     }
 
     /** How many entries have the status; for metrics and tests. */
+    /**
+     * The entry of one name as this server has applied it, if the catalog knows the name. For
+     * any thread: an application asks it where a name that it no longer serves has gone
+     * ({@link CatalogEntry#redirect()}).
+     */
+    public Optional<CatalogEntry> entry(String name) {
+        return Optional.ofNullable(lookup.get(name));
+    }
+
     public long count(CatalogEntry.Status status) {
         CatalogStatus wanted = toData(status);
         return published.getEntriesList().stream().filter(e -> e.getStatus() == wanted).count();
@@ -533,6 +545,7 @@ public final class StateMachineCatalog implements LeaderPreparation {
                     .setRedirect(entry.redirect()));
         }
         published = snapshot.build();
+        lookup = Map.copyOf(entries);
     }
 
     // ---- encoding -------------------------------------------------------------
