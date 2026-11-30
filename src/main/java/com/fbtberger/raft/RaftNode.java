@@ -1097,7 +1097,16 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
             // getTermAt also resolves correctly if prevLogIndex happens to
             // be exactly our snapshot boundary (§7), where the entry itself
             // no longer physically exists but its term is still known.
-            if (request.getPrevLogIndex() > 0) {
+            //
+            // A prevLogIndex BEFORE that boundary is not checked at all, and must not be: the
+            // entry is inside our snapshot, so it was applied and therefore committed, and a
+            // leader holds every committed entry (Leader Completeness) -- what it has there is
+            // what we folded in. Asking the store instead finds no term, and that refusal sent
+            // the leader back to its own snapshot, which we acknowledge without installing
+            // because ours is newer, which brought the same prevLogIndex again: a follower
+            // whose snapshot ended one entry after the leader's gained nothing for four
+            // minutes (Pi rack, 2026-11-30). The loop below already skips such entries.
+            if (request.getPrevLogIndex() > 0 && request.getPrevLogIndex() >= store.getSnapshotIndex()) {
                 long prevTerm = store.getTermAt(request.getPrevLogIndex());
                 if (prevTerm < 0 || prevTerm != request.getPrevLogTerm()) {
                     // A rejection IS healthy contact: we answered, and the leader will back off

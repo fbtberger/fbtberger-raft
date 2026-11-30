@@ -348,11 +348,19 @@ class RaftNodeTest {
     @Test
     void appendEntriesWithBadPrevTermIsRejected() throws Exception {
         node.submitCommand("SET x 1".getBytes(StandardCharsets.UTF_8)).get(2, TimeUnit.SECONDS);
+        // The term is compared at an index the log or the snapshot boundary still knows. Index 1
+        // is not such an index here: with this test's snapshot threshold of 3 the background
+        // snapshot can swallow it at any moment, and inside the snapshot there is nothing left
+        // to compare (FollowerAheadOfLeaderSnapshotTest). Snapshotting first pins the boundary:
+        // the last index read afterwards is at or after it, and no further snapshot is due
+        // before three more entries.
+        node.snapshotNow();
+        long prevLogIndex = store.getLastLogIndex();
 
         AppendEntriesRequest req = AppendEntriesRequest.newBuilder()
                 .setTerm(store.getCurrentTerm())
                 .setLeaderId("n1")
-                .setPrevLogIndex(1).setPrevLogTerm(999) // wrong term for index 1
+                .setPrevLogIndex(prevLogIndex).setPrevLogTerm(999) // wrong term there
                 .setLeaderCommit(0).build();
         AppendEntriesResponse resp = node.handleAppendEntries(req);
         assertFalse(resp.getSuccess());
