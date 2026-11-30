@@ -17,6 +17,12 @@ message CatalogCommand {
   oneof command {
     RegisterStateMachine register = 1;
     RetireStateMachine retire = 2;
+    FreezeStateMachine freeze = 3;
+    UnfreezeStateMachine unfreeze = 4;
+    BeginImport begin_import = 5;
+    ImportChunk import_chunk = 6;
+    FinishImport finish_import = 7;
+    AbortImport abort_import = 8;
   }
 }
 
@@ -31,11 +37,72 @@ message RegisterStateMachine {
 }
 
 // Closes a registered state machine for good. The name is never given out
-// again; commands for it are refused from this entry on.
+// again; commands for it are refused from this entry on. The state machine
+// must be active or frozen.
 message RetireStateMachine {
   string name = 1;
   // Where the state lives now, if anywhere; handed to whoever is refused.
   string redirect = 2;
+}
+
+// Fixes an active state machine's state at this entry's index: from here on
+// its commands are refused, its queries are still answered and its snapshot
+// section can be exported. The first step of moving it to another group.
+message FreezeStateMachine {
+  string name = 1;
+  // Where the state is being taken to; handed to whoever is refused.
+  string redirect = 2;
+}
+
+// Takes a freeze back: the state machine accepts commands again.
+message UnfreezeStateMachine {
+  string name = 1;
+}
+
+// Reserves a name for a state machine whose state arrives from another
+// group. The name must be unknown, as for a registration. Until the import
+// is finished the name refuses commands and queries.
+message BeginImport {
+  string name = 1;
+  string type = 2;
+  bytes parameters = 3;
+}
+
+// The next piece of the exported snapshot section. sequence counts from 0
+// and must be the number of chunks the catalog already holds for the name.
+message ImportChunk {
+  string name = 1;
+  int32 sequence = 2;
+  bytes data = 3;
+}
+
+// Ends an import: the provider opens the state machine, it is restored from
+// the chunks in their order, and the name is active from the next entry on.
+message FinishImport {
+  string name = 1;
+  // How many chunks were sent and the SHA-256 over their bytes in order;
+  // an import that does not match is not finished.
+  int32 chunks = 2;
+  bytes sha256 = 3;
+}
+
+// Gives up an import. The entry and its chunks are removed; the name was
+// never live and can be imported or registered again.
+message AbortImport {
+  string name = 1;
+}
+
+// What a query to the catalog asks. An empty query asks for the list.
+message CatalogQuery {
+  oneof query {
+    ExportSection export = 1;
+  }
+}
+
+// Asks for the snapshot section of a frozen state machine, as it stands on
+// the server that answers. The answer is the section's bytes.
+message ExportSection {
+  string name = 1;
 }
 
 // What apply returns. applied is false only when the precondition did not
@@ -50,6 +117,8 @@ enum CatalogStatus {
   CATALOG_STATUS_UNSPECIFIED = 0;
   CATALOG_ACTIVE = 1;
   CATALOG_RETIRED = 2;
+  CATALOG_FROZEN = 3;
+  CATALOG_IMPORTING = 4;
 }
 
 message CatalogEntryData {
@@ -65,4 +134,12 @@ message CatalogEntryData {
 // The catalog's snapshot section, and the answer to a read.
 message CatalogSnapshot {
   repeated CatalogEntryData entries = 1;
+  // Snapshot section only: the chunks received so far for every importing
+  // entry. A listing does not carry them.
+  repeated ImportBuffer imports = 2;
+}
+
+message ImportBuffer {
+  string name = 1;
+  repeated bytes chunks = 2;
 }

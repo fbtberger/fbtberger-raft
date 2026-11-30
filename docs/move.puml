@@ -1,0 +1,32 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontSize 11
+participant "Mover\n(a client)" as M
+box "Group g1 (source)"
+participant "raft.catalog" as K1
+participant "calendar.alice" as S1
+end box
+box "Group g2 (target)"
+participant "raft.catalog" as K2
+participant "StateMachineProvider" as P2
+end box
+
+M -> K1 : submit Freeze(calendar.alice, redirect g2)
+note right of K1 : ACTIVE -> FROZEN at index f\ncommands refused: CLOSED(FROZEN, g2)\nqueries still answered
+M -> K1 : query Export(calendar.alice)
+K1 -> S1 : takeSnapshot()
+K1 --> M : section bytes
+M -> K2 : submit BeginImport(calendar.alice, calendar)
+note right of K2 : name reserved: IMPORTING\nCLOSED(IMPORTING) for commands and queries
+loop one log entry per chunk
+  M -> K2 : submit ImportChunk(calendar.alice, n, bytes)
+end
+M -> K2 : submit FinishImport(calendar.alice, chunks, sha256)
+note right of K2 : refused before the log unless\ncount and SHA-256 match
+K2 -> P2 : importFrom(entry, index, section)
+note right of K2 : IMPORTING -> ACTIVE\nlive from the next entry on
+M -> K1 : submit Retire(calendar.alice, redirect g2)
+note right of K1 : FROZEN -> RETIRED\nCLOSED(RETIRED, g2) for good
+
+note over M, P2 : To take a move back before the Retire:\nUnfreeze in g1, AbortImport in g2 (entry and chunks removed, name free again).
+@enduml
