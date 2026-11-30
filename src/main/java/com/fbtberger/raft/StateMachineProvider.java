@@ -30,6 +30,25 @@ public interface StateMachineProvider {
     StateMachine open(CatalogEntry entry);
 
     /**
+     * Returns the state machine for an entry whose state arrives from another group: opened as
+     * by {@link #open} and holding exactly what {@code section} holds, the snapshot section the
+     * state machine wrote where it was frozen.
+     *
+     * <p>Called under the Raft lock while the entry that finishes the import is applied, at
+     * log index {@code index}, and again when that entry is replayed after a restart. A
+     * provider whose state machines keep their state outside the process must override this
+     * and leave a store alone that already holds the import: restoring it once more would take
+     * back what was applied behind it.
+     */
+    default StateMachine importFrom(CatalogEntry entry, long index, byte[] section) {
+        StateMachine stateMachine = open(entry);
+        if (stateMachine != null) {
+            stateMachine.restoreSnapshot(section);
+        }
+        return stateMachine;
+    }
+
+    /**
      * The entry's state machine is no longer reachable on this server: it was retired, or the
      * catalog is being replaced by a snapshot's. Release what {@link #open} acquired; what
      * happens to stored data is the provider's decision.

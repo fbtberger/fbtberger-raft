@@ -27,7 +27,7 @@ The project implements:
 - **Performance optimizations** (§10.2): parallel leader disk writes, batching, pipelining
 - **Copy-on-write, streaming snapshotting** (§5.1): `prepareSnapshotWriter()` captures state under the lock; a background thread streams it to disk, and it is sent and restored chunk by chunk
 - **Named state machines**: `StateMachineRegistry` holds the application state machine and named ones beside it; a `NamedCommand` log entry is applied by exactly the state machine it names, and each has its own snapshot section. A state machine that implements `LeaderPreparation` sees its commands on the leader before the append. The node does not test for the interface: it calls `StateMachine.beforeAppend(LeaderAppend, command)`, and the state machine answers with `asSubmitted` or, if it is a `LeaderPreparation`, with `prepared` (double dispatch). A preparing state machine is told `appended(command)` once its command is in the leader's log, under the same hold of the lock and before the entry is replicated or applied, and `leadershipLost()` when the leader steps down, so that what it remembers about its own unapplied entries is entered only for entries that exist and is dropped at once when it is void. `prepare(Leadership, command)` hands it the leader's term and whether the leader has applied the no-op of that term, both read under the lock that covers the append, so it can refuse a command there by throwing and nothing is appended. The other features sit in front of this routing or behind it: a session decides whether a command is a repeat before it is routed, so one client numbers its commands across all state machines; a follower read names its state machine like any query; the snapshot container is written and restored section by section as a stream (each section is spooled to a temporary file because its length precedes it); and a witness replaces the whole registry, so it applies an entry for any name and keeps none of it
-- **State machine catalog**: `raft.catalog` registers and retires named state machines by log entries, through `StateMachineProvider` beans; a retired name answers `CLOSED` on every server (section 5.6)
+- **State machine catalog**: `raft.catalog` registers and retires named state machines by log entries, through `StateMachineProvider` beans; a retired name answers `CLOSED` on every server. A state machine moves to another group by `Freeze`, an export of its snapshot section, `BeginImport` / `ImportChunk` / `FinishImport` through the target group's log, and `Retire` (section 5.6)
 - **Transport abstraction**: pluggable gRPC, Netty TCP, and Hadoop RPC with per-RPC timeouts and TLS/mTLS
 - **Storage**: append-only WAL (default), BerkeleyDB JE, or in-memory (pluggable via `RaftStorage`)
 - **Observability**: SLF4J/Logback logging, Micrometer metrics (Prometheus + JMX), health checks, JMX MBean
@@ -424,8 +424,51 @@ listed state machines again, so their sections find them. A server that lacks th
 provider of a registered type stops at the registration, as it would for an unknown
 name, instead of diverging.
 
-**Metrics.** `raft.catalog.entries{status=active|retired}`; tagged with the status,
-never with a name, so the number of time series does not grow with registrations.
+**Moving a state machine to another group.** Every step is one command to a
+catalog and one log entry, so all servers of a group do the same at the same index.
+
+![A state machine moves from g1 to g2](move.png){width=95%}
+
+| Command | Precondition, checked before the log | Effect |
+|---|---|---|
+| `Freeze(name, redirect)` | `ACTIVE` | `FROZEN`: commands are refused with `CLOSED(FROZEN, redirect)`, queries are answered, the snapshot section is written as before |
+| `Unfreeze(name)` | `FROZEN` | `ACTIVE` again |
+| `BeginImport(name, type, parameters)` | name unknown, provider for the type | `IMPORTING`: the name is reserved and refuses commands and queries |
+| `ImportChunk(name, sequence, data)` | `IMPORTING`, `sequence` is the next one, data not empty | the chunk is kept by the catalog |
+| `FinishImport(name, chunks, sha256)` | `IMPORTING`, the count and the SHA-256 over the chunks match | the provider's `importFrom` opens the state machine with that state; `ACTIVE` |
+| `AbortImport(name)` | `IMPORTING` | entry and chunks are removed; the name can be imported or registered again |
+| `Retire(name, redirect)` | `ACTIVE` or `FROZEN` | `RETIRED`, as before |
+
+- A frozen state machine's state is fixed at the index of the freeze. A command that
+  was already in the log behind the freeze is refused at apply on every server alike.
+- The query `Export(name)` to `raft.catalog` answers with the frozen state machine's
+  snapshot section, the bytes a snapshot would hold. Because nothing is applied to it
+  any more, every server of the group gives the same bytes. A name that is not frozen
+  is not exported.
+- The section travels **through the target group's log**. Every target server
+  therefore restores the same bytes at the same index; fetching it out of band on each
+  node would not be deterministic. The chunks received so far are part of the
+  catalog's snapshot section, so a server that joins by snapshot in the middle of an
+  import has them. A listing (the empty query) does not carry them.
+- `StateMachineProvider.importFrom(entry, index, section)` defaults to `open` followed
+  by `restoreSnapshot`. It is called again when the finishing entry is replayed after
+  a restart, so a provider with durable storage must override it and leave a store
+  alone that already holds the import.
+- An imported entry keeps the index of its `BeginImport` as `registeredAt`.
+- Nothing retries by itself and nothing spans two groups atomically. The mover is a
+  client; if it stops, the statuses (`FROZEN` here, `IMPORTING` there) show how far it
+  got, and each step can be continued or taken back from there.
+- Client sessions belong to a group and do not move. A command whose answer was lost
+  just before the freeze and that the client repeats in the target group is not
+  recognised as a repeat there; the application has to protect itself (the calendar
+  does, with its version check).
+- A chunk is one log entry; keep it well below the transport's message limit. Only one
+  catalog command per name is in flight at a time, so the chunks of one import are
+  submitted one after the other.
+
+**Metrics.** `raft.catalog.entries{status=active|retired|frozen|importing}`; tagged
+with the status, never with a name, so the number of time series does not grow with
+registrations.
 
 **Limits.** `open` runs inside apply: the group applies nothing else until it
 returns. All registered state machines share the group's log and leader; spreading
@@ -787,7 +830,7 @@ transferLeadership) for JConsole/VisualVM.
 | `raft.vote.granted` | Counter | Votes granted to candidates |
 | `raft.stepdown` | Counter | Step-downs to follower |
 | `raft.entry.applied` | Counter | Entries applied to state machine |
-| `raft.catalog.entries{status}` | Gauge | State machines in the catalog, active or retired |
+| `raft.catalog.entries{status}` | Gauge | State machines in the catalog: active, retired, frozen or importing |
 | `raft.replication.sent` | Counter | Entries sent to followers |
 | `raft.replication.success` | Counter | Successful AppendEntries responses |
 | `raft.replication.failure` | Counter | Failed AppendEntries (log mismatch) |

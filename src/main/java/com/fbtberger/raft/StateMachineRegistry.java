@@ -219,6 +219,33 @@ public final class StateMachineRegistry {
         closed.put(name, Objects.requireNonNull(refusing, name));
     }
 
+    /**
+     * Puts the freezing form of an attached state machine in its place: the name keeps its
+     * snapshot section and its queries. Catalog only.
+     */
+    void freeze(String name, FrozenStateMachine freezing) {
+        if (attached.replace(name, Objects.requireNonNull(freezing, name)) == null) {
+            throw new IllegalStateException("'" + name + "' is not attached on this server");
+        }
+    }
+
+    /** Takes a freeze back: the name leads to the state machine itself again. Catalog only. */
+    void unfreeze(String name, StateMachine stateMachine) {
+        if (attached.replace(name, Objects.requireNonNull(stateMachine, name)) == null) {
+            throw new IllegalStateException("'" + name + "' is not attached on this server");
+        }
+    }
+
+    /** Lets go of a name that was closed and never live: an import that was given up. Catalog only. */
+    void forgetClosed(String name) {
+        closed.remove(name);
+    }
+
+    /** The attached state machine of a name, frozen or not, or {@code null}. Catalog only. */
+    StateMachine attachedAs(String name) {
+        return attached.get(name);
+    }
+
     /** Forgets every attached and closed name: the catalog is about to be restored. Catalog only. */
     void forgetAttachedAndClosed() {
         attached.clear();
