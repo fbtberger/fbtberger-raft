@@ -1,0 +1,25 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontSize 11
+participant "Client" as C
+participant "Leader\nRaftNode" as L
+participant "raft.catalog\n(StateMachineCatalog)" as K
+participant "StateMachineProvider\n(type calendar)" as P
+participant "StateMachineRegistry" as R
+participant "Followers" as F
+
+C -> L : submit raft.catalog: Register(calendar.alice, calendar)
+L -> K : prepare(Leadership, command)
+note right of K : refuses before the append:\nname taken, retired, fixed at start,\nanother command for it on its way,\nno provider, leader not caught up
+L -> K : appended(command)
+L -> F : AppendEntries [i]
+... committed ...
+L -> K : apply(i, command)
+K -> P : open(entry, registeredAt = i)
+P --> K : state machine
+K -> R : attach(calendar.alice)
+F -> F : the same at index i
+C -> L : submit calendar.alice: command
+L -> R : require(calendar.alice)
+note over C, F : Retire(calendar.alice) at index j closes the name:\nfrom j+1 every server answers CLOSED(RETIRED, redirect),\nbefore the append on the leader, at apply for entries already in the log
+@enduml

@@ -137,12 +137,19 @@ public class RaftNodeConfiguration {
                               RaftStorage storage,
                               StateMachine stateMachine,
                               org.springframework.beans.factory.ObjectProvider<StateMachineRegistration> registrations,
+                              org.springframework.beans.factory.ObjectProvider<StateMachineProvider> providers,
                               RaftTransportFactory transportFactory,
                               RaftMetrics metrics) {
         // The one StateMachine bean is the application's. Every StateMachineRegistration
         // bean adds a named state machine beside it, with a domain of its own.
-        StateMachineRegistry stateMachines =
-                StateMachineRegistry.of(stateMachine, registrations.orderedStream().toList());
+        // StateMachineProvider beans add the catalog, which attaches state machines of
+        // their types while the cluster runs. Without one there is no catalog, and the
+        // node is what it was before catalogs existed.
+        List<StateMachineProvider> providerList = providers.orderedStream().toList();
+        StateMachineRegistry stateMachines = providerList.isEmpty()
+                ? StateMachineRegistry.of(stateMachine, registrations.orderedStream().toList())
+                : StateMachineRegistry.of(stateMachine, registrations.orderedStream().toList(), providerList);
+        stateMachines.catalog().ifPresent(metrics::registerCatalogGauges);
         return new RaftNode(config, storage, stateMachines, transportFactory, metrics);
     }
 

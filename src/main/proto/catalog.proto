@@ -1,0 +1,68 @@
+// Copyright 2026 fbtBerger Technology
+// SPDX-License-Identifier: Apache-2.0
+syntax = "proto3";
+
+package raft;
+
+option java_multiple_files = true;
+option java_package = "com.fbtberger.raft.proto";
+option java_outer_classname = "CatalogProto";
+
+// The commands, the results and the snapshot of the state machine catalog
+// (StateMachineCatalog, registered as "raft.catalog"): the list of state
+// machines a group attaches and closes while it runs.
+
+// One command is one log entry and changes one catalog entry.
+message CatalogCommand {
+  oneof command {
+    RegisterStateMachine register = 1;
+    RetireStateMachine retire = 2;
+  }
+}
+
+// Attaches a new state machine. The name must not be known to the group in
+// any way: not fixed at start, not registered, not retired.
+message RegisterStateMachine {
+  string name = 1;
+  // Which StateMachineProvider creates it.
+  string type = 2;
+  // For the provider alone; Raft does not look inside.
+  bytes parameters = 3;
+}
+
+// Closes a registered state machine for good. The name is never given out
+// again; commands for it are refused from this entry on.
+message RetireStateMachine {
+  string name = 1;
+  // Where the state lives now, if anywhere; handed to whoever is refused.
+  string redirect = 2;
+}
+
+// What apply returns. applied is false only when the precondition did not
+// hold at the entry's index, which the leader's check before the append
+// rules out in normal operation.
+message CatalogResult {
+  bool applied = 1;
+  string error = 2;
+}
+
+enum CatalogStatus {
+  CATALOG_STATUS_UNSPECIFIED = 0;
+  CATALOG_ACTIVE = 1;
+  CATALOG_RETIRED = 2;
+}
+
+message CatalogEntryData {
+  string name = 1;
+  string type = 2;
+  bytes parameters = 3;
+  CatalogStatus status = 4;
+  // The log index of the registration.
+  int64 registered_at = 5;
+  string redirect = 6;
+}
+
+// The catalog's snapshot section, and the answer to a read.
+message CatalogSnapshot {
+  repeated CatalogEntryData entries = 1;
+}

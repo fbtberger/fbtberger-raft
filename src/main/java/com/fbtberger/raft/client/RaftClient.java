@@ -278,6 +278,11 @@ public final class RaftClient implements AutoCloseable {
                     knownLeaderId = nodeId;
                     return response.getResult().toByteArray();
                 }
+                if (!response.getClosedReason().isEmpty()) {
+                    // The catalog's answer is the group's, not this node's: no walking on.
+                    throw RaftClientException.closed(nodeId + " refused the command (" + response.getError() + ")",
+                            response.getClosedReason(), response.getRedirect());
+                }
                 knownLeaderId = response.getLeaderHint().isEmpty() ? null : response.getLeaderHint();
                 lastError = new RaftClientException(
                         nodeId + " rejected the command (" + (response.getError().isEmpty() ? "not leader" : response.getError()) + ")");
@@ -358,6 +363,10 @@ public final class RaftClient implements AutoCloseable {
                     knownLeaderId = response.getLeaderHint();
                 } else if (!followerRead) {
                     knownLeaderId = null;
+                }
+                if (!response.getClosedReason().isEmpty()) {
+                    throw RaftClientException.closed(nodeId + " refused the query (" + response.getError() + ")",
+                            response.getClosedReason(), response.getRedirect());
                 }
                 lastError = new RaftClientException(
                         nodeId + " rejected the query (" + (response.getError().isEmpty() ? "not leader" : response.getError()) + ")");
