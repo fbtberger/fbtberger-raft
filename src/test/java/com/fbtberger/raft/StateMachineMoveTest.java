@@ -167,6 +167,7 @@ class StateMachineMoveTest {
     void theCatalogTellsWhereANameHasGone() throws Exception {
         RaftNode g1 = startLeader("g1n1", new InMemoryStorage(), new Calendars());
         StateMachineCatalog catalog = catalogs.get(0);
+        assertEquals("g1n1", g1.knownLeaderId().orElseThrow());
         assertTrue(catalog.entry(ALICE).isEmpty());
 
         submit(g1, StateMachineCatalog.register(ALICE, "calendar", utf8("p")));

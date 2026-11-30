@@ -1982,6 +1982,15 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
     }
 
     /**
+     * The leader this node last heard of in its term, itself if it leads; empty while it knows
+     * none. A hint, as in {@link NotLeaderException}: an application passes it on to a caller
+     * that needs the leader.
+     */
+    public java.util.Optional<String> knownLeaderId() {
+        return java.util.Optional.ofNullable(currentLeaderId);
+    }
+
+    /**
      * What this node's catalog holds for a name, as far as this node has applied its log; empty
      * for an unknown name and on a node without catalog. For any thread. An application asks
      * it where a state machine that it no longer serves has gone.
