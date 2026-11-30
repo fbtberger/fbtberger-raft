@@ -31,6 +31,35 @@ public final class RaftClientException extends Exception {
         return e;
     }
 
+    private String closedReason = "";
+    private String redirect = "";
+
+    /** The group's catalog has closed the state machine the request named. */
+    static RaftClientException closed(String message, String reason, String redirect) {
+        RaftClientException e = new RaftClientException(message);
+        e.closedReason = reason;
+        e.redirect = redirect;
+        return e;
+    }
+
+    /**
+     * True if the request named a state machine the group has closed, for example a retired
+     * one. Every node answers the same and nothing was applied; see {@link #redirect()}.
+     */
+    public boolean closed() {
+        return !closedReason.isEmpty();
+    }
+
+    /** Why the state machine is closed, for example {@code RETIRED}; empty if it is not. */
+    public String closedReason() {
+        return closedReason;
+    }
+
+    /** Where the closed state machine's state lives now, if the group knows; else empty. */
+    public String redirect() {
+        return redirect;
+    }
+
     /**
      * True if the cluster has a leader and it refused the request for load, every time
      * this client asked. Nothing was applied. This is the one failure where trying again

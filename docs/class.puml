@@ -126,6 +126,29 @@ enum "ServerRole" as Role {
     LEADER
 }
 
+class "StateMachineRegistry" as Reg {
+    +require(name): StateMachine
+    +names(): Set
+    +catalog(): Optional
+    ~attach(name, sm)
+    ~close(name, closed)
+}
+
+class "StateMachineCatalog\n<<raft.catalog>>" as Cat {
+    +prepare(Leadership, cmd)
+    +apply(index, cmd)
+    {static} +register(name, type, params)
+    {static} +retire(name, redirect)
+}
+
+interface "StateMachineProvider" as Prov {
+    +type(): String
+    +open(CatalogEntry): StateMachine
+    +close(CatalogEntry)
+}
+
+class "ClosedStateMachine" as Closed
+
 class "WalStorage" as WAL
 class "BerkeleyDbStorage" as BDB
 class "InMemoryStorage" as IMS
@@ -144,7 +167,13 @@ class "TimeoutTransport" as TT
 Node .up.|> Handler
 Node --> Config
 Node --> Storage
-Node --> SM
+Node --> Reg
+Reg --> SM : application,\nnamed, attached
+Reg --> Closed : retired names
+Cat --> Reg : attach / close
+Cat --> Prov : by type
+SM <|.. Cat
+SM <|.. Closed
 Node --> Factory
 Node --> Metrics
 Node --> Role

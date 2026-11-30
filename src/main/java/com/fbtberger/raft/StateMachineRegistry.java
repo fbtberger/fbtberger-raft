@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.function.Supplier;
 
 /**
@@ -43,6 +45,17 @@ import java.util.function.Supplier;
  * <p>All servers of a cluster must register the same names. A committed entry
  * for a name a server does not have cannot be applied there, and skipping it
  * would let that server's state diverge silently, so {@link #require} fails.
+ *
+ * <h2>State machines that come and go</h2>
+ * Beside the names fixed at construction, a {@link StateMachineCatalog} attaches
+ * and closes state machines while the cluster runs. It does so only while it
+ * applies a committed entry or restores a snapshot, so every server has the same
+ * set at the same log index. A closed name keeps a {@link ClosedStateMachine}
+ * that refuses; it has no snapshot section.
+ *
+ * <p>In a snapshot the sections stand in this order: the application, the names
+ * fixed at construction, then the attached ones. The catalog is one of the fixed
+ * names, so on restore its section has attached the others before theirs arrive.
  *
  * <h2>Snapshot layout</h2>
  * Raft stores one opaque byte string per snapshot. Without named state machines
@@ -78,6 +91,12 @@ public final class StateMachineRegistry {
     private final StateMachine application;
     /** Sorted, so every server writes the sections in the same order. */
     private final Map<String, StateMachine> named;
+    /** Attached by the catalog. Sorted for the same reason; read by query threads without the Raft lock. */
+    private final ConcurrentSkipListMap<String, StateMachine> attached = new ConcurrentSkipListMap<>();
+    /** Names the catalog closed: each leads to the state machine that refuses for it. */
+    private final Map<String, ClosedStateMachine> closed = new ConcurrentHashMap<>();
+    /** Set once by the factory that builds a registry with providers; {@code null} otherwise. */
+    private StateMachineCatalog catalog;
     /** A witness's registry: every name leads to the one state machine that keeps nothing. */
     private final boolean anyName;
 
@@ -111,6 +130,21 @@ public final class StateMachineRegistry {
         return new StateMachineRegistry(nothing, Map.of(), true);
     }
 
+    /**
+     * A registry whose catalog, registered as {@link StateMachineCatalog#NAME}, attaches
+     * state machines of the given providers' types while the cluster runs.
+     */
+    public static StateMachineRegistry of(StateMachine application, List<StateMachineRegistration> registrations,
+                                          List<StateMachineProvider> providers) {
+        StateMachineCatalog catalog = new StateMachineCatalog(providers);
+        List<StateMachineRegistration> all = new ArrayList<>(registrations);
+        all.add(new StateMachineRegistration(StateMachineCatalog.NAME, catalog));
+        StateMachineRegistry registry = of(application, all);
+        catalog.bind(registry);
+        registry.catalog = catalog;
+        return registry;
+    }
+
     /** Builds a registry from registrations; two registrations with one name are refused. */
     public static StateMachineRegistry of(StateMachine application, List<StateMachineRegistration> registrations) {
         Map<String, StateMachine> named = new LinkedHashMap<>();
@@ -140,9 +174,55 @@ public final class StateMachineRegistry {
         return application;
     }
 
-    /** The registered names, without the application's, in sorted order. */
+    /** The registered names, without the application's: the fixed ones, then the attached ones, each sorted. */
     public Set<String> names() {
-        return named.keySet();
+        if (attached.isEmpty()) {
+            return named.keySet();
+        }
+        return Collections.unmodifiableSet(new java.util.LinkedHashSet<>(sections().keySet()));
+    }
+
+    /** Every named state machine that has a snapshot section, in the order the sections are written. */
+    private Map<String, StateMachine> sections() {
+        if (attached.isEmpty()) {
+            return named;
+        }
+        Map<String, StateMachine> all = new LinkedHashMap<>(named);
+        all.putAll(attached);
+        return all;
+    }
+
+    /** The catalog, if this registry was built with providers. */
+    public java.util.Optional<StateMachineCatalog> catalog() {
+        return java.util.Optional.ofNullable(catalog);
+    }
+
+    // ---- for the catalog ---------------------------------------------------
+
+    /** Whether the name is taken: fixed, attached or closed. */
+    boolean knows(String name) {
+        return named.containsKey(name) || attached.containsKey(name) || closed.containsKey(name);
+    }
+
+    /** Makes a state machine reachable under the name. Catalog only, while applying or restoring. */
+    void attach(String name, StateMachine stateMachine) {
+        validateName(name);
+        if (knows(name)) {
+            throw new IllegalStateException("'" + name + "' is already taken on this server");
+        }
+        attached.put(name, Objects.requireNonNull(stateMachine, name));
+    }
+
+    /** Replaces whatever the name led to by the state machine that refuses for it. Catalog only. */
+    void close(String name, ClosedStateMachine refusing) {
+        attached.remove(name);
+        closed.put(name, Objects.requireNonNull(refusing, name));
+    }
+
+    /** Forgets every attached and closed name: the catalog is about to be restored. Catalog only. */
+    void forgetAttachedAndClosed() {
+        attached.clear();
+        closed.clear();
     }
 
     /**
@@ -156,8 +236,14 @@ public final class StateMachineRegistry {
         }
         StateMachine stateMachine = named.get(name);
         if (stateMachine == null) {
+            stateMachine = attached.get(name);
+        }
+        if (stateMachine == null) {
+            stateMachine = closed.get(name);
+        }
+        if (stateMachine == null) {
             throw new UnknownStateMachineException(name,
-                    "no state machine is registered as '" + name + "' on this server; registered: " + named.keySet());
+                    "no state machine is registered as '" + name + "' on this server; registered: " + names());
         }
         return stateMachine;
     }
@@ -172,11 +258,15 @@ public final class StateMachineRegistry {
         List<Supplier<byte[]>> sections = new ArrayList<>();
         byte[] applicationData = application.takeSnapshot();
         sections.add(() -> applicationData);
-        for (StateMachine stateMachine : named.values()) {
+        for (StateMachine stateMachine : sections().values()) {
             byte[] data = stateMachine.takeSnapshot();
             sections.add(() -> data);
         }
-        return pack(sections);
+        return pack(sectionNames(), sections);
+    }
+
+    private List<String> sectionNames() {
+        return new ArrayList<>(sections().keySet());
     }
 
     /**
@@ -189,18 +279,20 @@ public final class StateMachineRegistry {
         }
         List<Supplier<byte[]>> sections = new ArrayList<>();
         sections.add(application.prepareCowSnapshot());
-        for (StateMachine stateMachine : named.values()) {
+        for (StateMachine stateMachine : sections().values()) {
             sections.add(stateMachine.prepareCowSnapshot());
         }
-        return () -> pack(sections);
+        // The names as they are now, with the captures: a state machine attached later is not in this snapshot.
+        List<String> sectionNames = sectionNames();
+        return () -> pack(sectionNames, sections);
     }
 
-    private byte[] pack(List<Supplier<byte[]>> sections) {
+    private byte[] pack(List<String> sectionNames, List<Supplier<byte[]>> sections) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(SNAPSHOT_MAGIC);
         List<String> names = new ArrayList<>();
         names.add(APPLICATION);
-        names.addAll(named.keySet());
+        names.addAll(sectionNames);
         for (int i = 0; i < names.size(); i++) {
             byte[] name = names.get(i).getBytes(StandardCharsets.UTF_8);
             byte[] data = sections.get(i).get();
@@ -222,14 +314,27 @@ public final class StateMachineRegistry {
      */
     public void restoreSnapshot(byte[] snapshot) {
         Map<String, byte[]> sections = isContainer(snapshot) ? unpack(snapshot) : Map.of(APPLICATION, snapshot);
-        for (String name : sections.keySet()) {
-            require(name);
+        if (catalog == null) {
+            // Without a catalog every name is known now: an unknown section fails before anything changes.
+            for (String name : sections.keySet()) {
+                require(name);
+            }
         }
         byte[] applicationData = sections.get(APPLICATION);
         if (applicationData != null) {
             application.restoreSnapshot(applicationData);
         }
+        // The fixed names first: the catalog among them attaches the others from its section.
         for (Map.Entry<String, StateMachine> entry : named.entrySet()) {
+            entry.getValue().restoreSnapshot(sections.getOrDefault(entry.getKey(), EMPTY));
+        }
+        for (String name : sections.keySet()) {
+            if (!name.isEmpty() && !named.containsKey(name) && !attached.containsKey(name)) {
+                throw new UnknownStateMachineException(name, "the snapshot has a section for '" + name
+                        + "', which is not registered on this server; registered: " + names());
+            }
+        }
+        for (Map.Entry<String, StateMachine> entry : attached.entrySet()) {
             entry.getValue().restoreSnapshot(sections.getOrDefault(entry.getKey(), EMPTY));
         }
     }
@@ -247,10 +352,10 @@ public final class StateMachineRegistry {
         }
         List<StateMachine.SnapshotWriter> sections = new ArrayList<>();
         sections.add(application::writeSnapshot);
-        for (StateMachine stateMachine : named.values()) {
+        for (StateMachine stateMachine : sections().values()) {
             sections.add(stateMachine::writeSnapshot);
         }
-        writeContainer(sections, out);
+        writeContainer(sectionNames(), sections, out);
     }
 
     /**
@@ -264,10 +369,11 @@ public final class StateMachineRegistry {
         }
         List<StateMachine.SnapshotWriter> sections = new ArrayList<>();
         sections.add(application.prepareSnapshotWriter());
-        for (StateMachine stateMachine : named.values()) {
+        for (StateMachine stateMachine : sections().values()) {
             sections.add(stateMachine.prepareSnapshotWriter());
         }
-        return out -> writeContainer(sections, out);
+        List<String> sectionNames = sectionNames();
+        return out -> writeContainer(sectionNames, sections, out);
     }
 
     /**
@@ -276,12 +382,13 @@ public final class StateMachineRegistry {
      * temporary file first and is copied from there: one section on disk twice for
      * a moment, none of them in memory.
      */
-    private void writeContainer(List<StateMachine.SnapshotWriter> sections, OutputStream out) throws IOException {
+    private void writeContainer(List<String> sectionNames, List<StateMachine.SnapshotWriter> sections,
+                                OutputStream out) throws IOException {
         DataOutputStream data = new DataOutputStream(out);
         data.write(SNAPSHOT_MAGIC);
         List<String> names = new ArrayList<>();
         names.add(APPLICATION);
-        names.addAll(named.keySet());
+        names.addAll(sectionNames);
         for (int i = 0; i < names.size(); i++) {
             byte[] name = names.get(i).getBytes(StandardCharsets.UTF_8);
             Path spool = Files.createTempFile("raft-snapshot-section", ".tmp");
@@ -323,12 +430,14 @@ public final class StateMachineRegistry {
             in.unread(head);
             application.restoreSnapshot(in);
             for (StateMachine stateMachine : named.values()) {
+                // The catalog among them: an empty section leaves nothing attached.
                 stateMachine.restoreSnapshot(new ByteArrayInputStream(EMPTY));
             }
             return;
         }
         DataInputStream data = new DataInputStream(in);
         Set<String> restored = new HashSet<>();
+        boolean fixedDone = false;
         while (true) {
             int first = data.read();
             if (first < 0) {
@@ -342,6 +451,12 @@ public final class StateMachineRegistry {
                     throw new IllegalArgumentException("snapshot section is cut off");
                 }
                 String sectionName = new String(name, StandardCharsets.UTF_8);
+                if (!fixedDone && !sectionName.isEmpty() && !named.containsKey(sectionName)) {
+                    // The first attached section: the fixed ones are through. One of them that had
+                    // no section is emptied now -- the catalog, then, attaches nothing.
+                    restoreMissing(restored);
+                    fixedDone = true;
+                }
                 SectionInputStream section = new SectionInputStream(data, length);
                 require(sectionName).restoreSnapshot(section);
                 // A state machine need not read its section to the end, and one that
@@ -352,8 +467,20 @@ public final class StateMachineRegistry {
                 throw new IllegalArgumentException("snapshot section is cut off", e);
             }
         }
-        for (Map.Entry<String, StateMachine> entry : named.entrySet()) {
+        if (!fixedDone) {
+            restoreMissing(restored);
+        }
+        for (Map.Entry<String, StateMachine> entry : attached.entrySet()) {
             if (!restored.contains(entry.getKey())) {
+                entry.getValue().restoreSnapshot(new ByteArrayInputStream(EMPTY));
+            }
+        }
+    }
+
+    /** Empties every fixed state machine the stream had no section for. */
+    private void restoreMissing(Set<String> restored) throws IOException {
+        for (Map.Entry<String, StateMachine> entry : named.entrySet()) {
+            if (restored.add(entry.getKey())) {
                 entry.getValue().restoreSnapshot(new ByteArrayInputStream(EMPTY));
             }
         }

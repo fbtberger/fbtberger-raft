@@ -160,6 +160,18 @@ public final class RaftMetrics {
         }
 
         /**
+         * How many state machines the catalog holds, by status. Tagged with the status and
+         * never with a name: the number of time series must not grow with the registrations.
+         */
+        public void registerCatalogGauges(StateMachineCatalog catalog) {
+                for (CatalogEntry.Status status : CatalogEntry.Status.values()) {
+                        Gauge.builder("raft.catalog.entries", () -> catalog.count(status))
+                                        .tags(tags).tag("status", status.name().toLowerCase(java.util.Locale.ROOT))
+                                        .description("State machines in the catalog").register(registry);
+                }
+        }
+
+        /**
          * The node certificate's remaining life and what became of renewals found on disk.
          * The first is the alarm worth having: it falls steadily and jumps up at every
          * renewal, and a line that keeps falling says the renewal is not arriving.

@@ -87,6 +87,44 @@ class RaftNodeConfigurationTest {
         }
     }
 
+    /**
+     * A StateMachineProvider bean brings the catalog with it; without one the node has none
+     * and is exactly what it was before catalogs existed (the test above).
+     */
+    @Test
+    @DisplayName("A StateMachineProvider bean gives the node a catalog")
+    void aProviderBeanBringsTheCatalog() throws Exception {
+        Path cfg = writeConfig("cfg-catalog", freePort());
+        System.setProperty("raft.config.path", cfg.toString());
+
+        try (var ctx = new AnnotationConfigApplicationContext(
+                RaftNodeConfiguration.class, ProviderConfiguration.class)) {
+            assertEquals(java.util.Set.of(StateMachineCatalog.NAME), ctx.getBean(RaftNode.class).stateMachineNames());
+            assertNotNull(ctx.getBean(io.micrometer.prometheusmetrics.PrometheusMeterRegistry.class)
+                    .find("raft.catalog.entries").tag("status", "active").gauge());
+        } finally {
+            System.clearProperty("raft.config.path");
+        }
+    }
+
+    @org.springframework.context.annotation.Configuration
+    static class ProviderConfiguration {
+        @org.springframework.context.annotation.Bean
+        StateMachineProvider testProvider() {
+            return new StateMachineProvider() {
+                @Override
+                public String type() {
+                    return "test";
+                }
+
+                @Override
+                public StateMachine open(CatalogEntry entry) {
+                    return new KeyValueStateMachine();
+                }
+            };
+        }
+    }
+
     @org.springframework.context.annotation.Configuration
     static class NamedStateMachineConfiguration {
         @org.springframework.context.annotation.Bean

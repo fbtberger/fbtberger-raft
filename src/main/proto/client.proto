@@ -111,6 +111,13 @@ message SubmitResponse {
   // node again; walking on to another node would only find followers.
   bool overloaded = 5;
   int64 retry_after_ms = 6;
+
+  // Set iff success is false because the catalog has closed the state machine
+  // the request named (for example "RETIRED"). Every server of the group
+  // answers the same; trying another node does not help.
+  string closed_reason = 7;
+  // With closed_reason, if known: where the state lives now.
+  string redirect = 8;
 }
 
 message QueryRequest {
@@ -157,6 +164,13 @@ message QueryResponse {
   // As in SubmitResponse: the leader has more reads waiting than it accepts.
   bool overloaded = 5;
   int64 retry_after_ms = 6;
+
+  // Set iff success is false because the catalog has closed the state machine
+  // the request named (for example "RETIRED"). Every server of the group
+  // answers the same; trying another node does not help.
+  string closed_reason = 7;
+  // With closed_reason, if known: where the state lives now.
+  string redirect = 8;
 }
 
 message AddServerRequest {

@@ -27,6 +27,7 @@ The project implements:
 - **Performance optimizations** (§10.2): parallel leader disk writes, batching, pipelining
 - **Copy-on-write, streaming snapshotting** (§5.1): `prepareSnapshotWriter()` captures state under the lock; a background thread streams it to disk, and it is sent and restored chunk by chunk
 - **Named state machines**: `StateMachineRegistry` holds the application state machine and named ones beside it; a `NamedCommand` log entry is applied by exactly the state machine it names, and each has its own snapshot section. A state machine that implements `LeaderPreparation` sees its commands on the leader before the append. The node does not test for the interface: it calls `StateMachine.beforeAppend(LeaderAppend, command)`, and the state machine answers with `asSubmitted` or, if it is a `LeaderPreparation`, with `prepared` (double dispatch). A preparing state machine is told `appended(command)` once its command is in the leader's log, under the same hold of the lock and before the entry is replicated or applied, and `leadershipLost()` when the leader steps down, so that what it remembers about its own unapplied entries is entered only for entries that exist and is dropped at once when it is void. `prepare(Leadership, command)` hands it the leader's term and whether the leader has applied the no-op of that term, both read under the lock that covers the append, so it can refuse a command there by throwing and nothing is appended. The other features sit in front of this routing or behind it: a session decides whether a command is a repeat before it is routed, so one client numbers its commands across all state machines; a follower read names its state machine like any query; the snapshot container is written and restored section by section as a stream (each section is spooled to a temporary file because its length precedes it); and a witness replaces the whole registry, so it applies an entry for any name and keeps none of it
+- **State machine catalog**: `raft.catalog` registers and retires named state machines by log entries, through `StateMachineProvider` beans; a retired name answers `CLOSED` on every server (section 5.6)
 - **Transport abstraction**: pluggable gRPC, Netty TCP, and Hadoop RPC with per-RPC timeouts and TLS/mTLS
 - **Storage**: append-only WAL (default), BerkeleyDB JE, or in-memory (pluggable via `RaftStorage`)
 - **Observability**: SLF4J/Logback logging, Micrometer metrics (Prometheus + JMX), health checks, JMX MBean
@@ -379,6 +380,56 @@ configuration: other nodes learn it only from a refused `TimeoutNow`. With one
 data node left, that node has the only copy of the state until the other returns.
 Use at most as many witnesses as keep two data nodes in every majority you want to
 survive; the usual shape is two data nodes and one witness.
+
+\newpage
+
+# 5.6 State Machines Registered at Run Time (Catalog)
+
+A node built with at least one `StateMachineProvider` bean also runs the state
+machine catalog, registered as `raft.catalog`. Its one domain is the list of state
+machines its group attaches while it runs, for example one per user of an
+application. Without a provider there is no catalog and nothing changes.
+
+![A state machine is registered by a log entry](catalog.png){width=85%}
+
+**Registration is a log entry.** `Register(name, type, parameters)` is a command to
+`raft.catalog`. Applying it at index *i*, every server asks the provider of that
+type to `open` the entry and attaches the result to the `StateMachineRegistry`; the
+entry at *i + 1* can already be a command for the new name. `open` is also called
+when a server rebuilds its catalog (restart, replay, snapshot) and receives the
+registration index, so a provider with durable storage can tell its own store from
+one left behind by something else.
+
+**Checks come before the log.** The catalog is a `LeaderPreparation`. Its `prepare`
+refuses a registration whose name is taken (fixed at start, registered, retired)
+or invalid, whose type has no provider on the leader, or for which another catalog
+command is appended and not yet applied, and any catalog command while the leader
+has not applied its own no-op. Nothing is appended then. Apply checks again so that
+the list can never be corrupted; a mismatch there is reported in `CatalogResult`.
+
+**Retired names are closed for good.** `Retire(name, redirect)` closes the name: the
+provider's `close` is called and the name leads to a state machine that refuses
+every command and query with `StateMachineClosedException` (reason `RETIRED` and the
+redirect), on every server alike. On the leader the refusal comes before the
+append. An entry that was already in the log is refused at apply, stays in the log,
+changes nothing and is not recorded in the client session. A retired name is never
+given out again. Over gRPC the refusal arrives as `closed_reason` and `redirect` in
+`SubmitResponse` and `QueryResponse`; `RaftClient` stops at the first such answer
+instead of walking on, and `RaftClientException.closed()` is true.
+
+**Snapshots.** The container format is unchanged. Sections stand in this order: the
+application, the names fixed at start (the catalog among them), then the attached
+names. Restoring the catalog's section closes what was attached and attaches the
+listed state machines again, so their sections find them. A server that lacks the
+provider of a registered type stops at the registration, as it would for an unknown
+name, instead of diverging.
+
+**Metrics.** `raft.catalog.entries{status=active|retired}`; tagged with the status,
+never with a name, so the number of time series does not grow with registrations.
+
+**Limits.** `open` runs inside apply: the group applies nothing else until it
+returns. All registered state machines share the group's log and leader; spreading
+load needs several groups (see the sharding design).
 
 \newpage
 
@@ -736,6 +787,7 @@ transferLeadership) for JConsole/VisualVM.
 | `raft.vote.granted` | Counter | Votes granted to candidates |
 | `raft.stepdown` | Counter | Step-downs to follower |
 | `raft.entry.applied` | Counter | Entries applied to state machine |
+| `raft.catalog.entries{status}` | Gauge | State machines in the catalog, active or retired |
 | `raft.replication.sent` | Counter | Entries sent to followers |
 | `raft.replication.success` | Counter | Successful AppendEntries responses |
 | `raft.replication.failure` | Counter | Failed AppendEntries (log mismatch) |

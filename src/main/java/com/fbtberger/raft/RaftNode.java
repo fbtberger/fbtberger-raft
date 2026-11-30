@@ -1717,7 +1717,15 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
                     becomeFollowerLocked(store.getCurrentTerm());
                 }
             } else if (entry.getClientId().isEmpty()) {
-                result = applyToItsStateMachine(index, entry);
+                try {
+                    result = applyToItsStateMachine(index, entry);
+                } catch (StateMachineClosedException closed) {
+                    // The catalog closed the name before this entry: every server refuses it
+                    // here alike, and nothing changed.
+                    result = null;
+                    refusal = closed;
+                    metrics.clientRejected();
+                }
                 if (index == leaderNoOpIndex) {
                     // A leader that inherited C_old,new from its predecessor: with its no-op
                     // committed, the joint entry before it is committed too.
@@ -1742,8 +1750,16 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
                         metrics.clientDuplicate();
                     }
                     default -> {
-                        result = applyToItsStateMachine(index, entry);
-                        clientSessions.record(entry.getClientId(), entry.getSequence(), result);
+                        byte[] applied = null;
+                        try {
+                            applied = applyToItsStateMachine(index, entry);
+                            clientSessions.record(entry.getClientId(), entry.getSequence(), applied);
+                        } catch (StateMachineClosedException closed) {
+                            // Not recorded in the session: the command was not applied.
+                            refusal = closed;
+                            metrics.clientRejected();
+                        }
+                        result = applied;
                     }
                 }
             }
@@ -2191,6 +2207,9 @@ public final class RaftNode implements com.fbtberger.raft.transport.RaftRpcHandl
      * Hands a committed command to the one state machine it is for. A name this server
      * does not have fails here on purpose: skipping a committed entry would let this
      * server's state diverge without a word.
+     *
+     * @throws StateMachineClosedException if the catalog has closed the name; that is the
+     *                                     same on every server and the caller refuses the entry
      */
     private byte[] applyToItsStateMachine(long index, LogEntry entry) {
         if (entry.hasNamedCommand()) {
