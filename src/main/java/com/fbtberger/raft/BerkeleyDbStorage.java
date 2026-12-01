@@ -109,6 +109,66 @@ public final class BerkeleyDbStorage implements RaftStorage {
         recoverCachedLogBounds();
     }
 
+    /**
+     * Term and index of the last entry of the log in {@code dataDir}, read without changing
+     * anything there: the environment is opened read-only, and Berkeley DB's own log file
+     * ({@code je.info.0}) and statistics files ({@code je.stat.csv}, {@code je.config.csv}) are
+     * switched off for it. An empty log reports its snapshot's boundary, as an open storage does.
+     *
+     * <p>For {@link StorageMigration}, which looks at this log on every start of a node that
+     * runs on the WAL, to see that the WAL is the one further ahead. Opening the storage for
+     * that rewrote those files at every start although the node never used the log again.
+     *
+     * @return {@code {lastLogTerm, lastLogIndex}}
+     */
+    static long[] peekLastTermAndIndex(File dataDir) {
+        EnvironmentConfig envConfig = new EnvironmentConfig();
+        envConfig.setReadOnly(true);
+        envConfig.setAllowCreate(false);
+        envConfig.setTransactional(true);
+        envConfig.setConfigParam(EnvironmentConfig.FILE_LOGGING_LEVEL, "OFF");
+        envConfig.setConfigParam(EnvironmentConfig.CONSOLE_LOGGING_LEVEL, "OFF");
+        envConfig.setConfigParam(EnvironmentConfig.STATS_COLLECT, "false");
+        DatabaseConfig dbConfig = new DatabaseConfig();
+        dbConfig.setReadOnly(true);
+        dbConfig.setAllowCreate(false);
+        dbConfig.setTransactional(true);
+        Environment env = new Environment(dataDir, envConfig);
+        try {
+            if (!env.getDatabaseNames().contains("raftLog")) {
+                return new long[] {0L, 0L};
+            }
+            Database log = env.openDatabase(null, "raftLog", dbConfig);
+            try (Cursor cursor = log.openCursor(null, null)) {
+                DatabaseEntry key = new DatabaseEntry();
+                DatabaseEntry value = new DatabaseEntry();
+                if (cursor.getLast(key, value, LockMode.DEFAULT) == OperationStatus.SUCCESS) {
+                    LogEntry entry = parseEntry(value.getData());
+                    return new long[] {entry.getTerm(), entry.getIndex()};
+                }
+            } finally {
+                log.close();
+            }
+            if (!env.getDatabaseNames().contains("raftMeta")) {
+                return new long[] {0L, 0L};
+            }
+            Database meta = env.openDatabase(null, "raftMeta", dbConfig);
+            try {
+                return new long[] {peekLong(meta, KEY_SNAPSHOT_TERM), peekLong(meta, KEY_SNAPSHOT_INDEX)};
+            } finally {
+                meta.close();
+            }
+        } finally {
+            env.close();
+        }
+    }
+
+    private static long peekLong(Database meta, byte[] key) {
+        DatabaseEntry value = new DatabaseEntry();
+        OperationStatus status = meta.get(null, new DatabaseEntry(key), value, LockMode.DEFAULT);
+        return status == OperationStatus.SUCCESS ? bytesToLong(value.getData()) : 0L;
+    }
+
     private void recoverSnapshotBounds() {
         this.snapshotIndex = readLong(KEY_SNAPSHOT_INDEX);
         this.snapshotTerm = readLong(KEY_SNAPSHOT_TERM);

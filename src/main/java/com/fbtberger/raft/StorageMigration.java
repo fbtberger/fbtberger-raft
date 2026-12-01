@@ -176,6 +176,12 @@ public final class StorageMigration {
 
     static LogPosition positionOf(StorageType type, Path dataDir) {
         if (!hasFilesFor(type, dataDir)) return LogPosition.EMPTY;
+        if (type == StorageType.BDB) {
+            // Only looked at, on every start: read-only, so that a node on the WAL leaves the
+            // Berkeley DB files of the day it was carried over exactly as they are.
+            long[] last = BerkeleyDbStorage.peekLastTermAndIndex(dataDir.toFile());
+            return new LogPosition(last[0], last[1]);
+        }
         try (RaftStorage store = openRaw(type, dataDir)) {
             return new LogPosition(store.getLastLogTerm(), store.getLastLogIndex());
         }

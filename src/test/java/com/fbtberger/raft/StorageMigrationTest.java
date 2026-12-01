@@ -168,6 +168,46 @@ class StorageMigrationTest {
         assertTrue(archives[0].isDirectory());
     }
 
+    /**
+     * The check runs on every boot, also on a node that has been on the WAL for months and still
+     * has the Berkeley DB files of the day it was carried over. Looking at them to see which log
+     * is ahead must leave them as they are: no log file of Berkeley DB's own, no statistics, no
+     * new lock holder, nothing written. Seen on the Pi cluster, where every start rewrote
+     * {@code je.info.0}, {@code je.config.csv} and {@code je.stat.csv} beside the WAL.
+     */
+    @Test
+    void aStartOnTheWalLeavesTheOldBerkeleyDbFilesUntouched() throws Exception {
+        try (RaftStorage bdb = new BerkeleyDbStorage(dataDir.toFile())) {
+            bdb.appendEntries(entries(1, 5, 1));
+        }
+        RaftStorageFactory.open("wal", dataDir).close();   // the migration itself
+        java.util.Map<String, String> before = everythingButTheWal();
+        assertTrue(before.keySet().stream().anyMatch(name -> name.endsWith(".jdb")), before.toString());
+        Thread.sleep(1100);   // a rewritten file gets a later time even on a coarse clock
+
+        try (RaftStorage wal = RaftStorageFactory.open("wal", dataDir)) {
+            assertInstanceOf(WalStorage.class, wal);
+            assertEquals(5, wal.getLastLogIndex());
+        }
+        assertFalse(StorageMigration.reconcile(StorageType.WAL, dataDir));
+
+        assertEquals(before, everythingButTheWal(), "a start on the WAL wrote into the Berkeley DB files");
+    }
+
+    /** Name, size and time of every file in the data directory that is not the WAL's. */
+    private java.util.Map<String, String> everythingButTheWal() throws java.io.IOException {
+        java.util.Map<String, String> files = new java.util.TreeMap<>();
+        try (java.util.stream.Stream<Path> all = java.nio.file.Files.walk(dataDir)) {
+            for (Path file : (Iterable<Path>) all.filter(java.nio.file.Files::isRegularFile)::iterator) {
+                String name = dataDir.relativize(file).toString();
+                if (name.startsWith("wal-") || name.equals("meta") || name.startsWith("meta.")) continue;
+                files.put(name, java.nio.file.Files.size(file) + " bytes, "
+                        + java.nio.file.Files.getLastModifiedTime(file));
+            }
+        }
+        return files;
+    }
+
     /** Idempotent, because it runs on every boot. It must not copy back and forth for ever. */
     @Test
     void reconcilingTwiceDoesNothingTheSecondTime() {
