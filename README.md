@@ -20,6 +20,9 @@ layer (gRPC, Netty TCP, or Hadoop RPC); persistent state is stored in a segmente
 write-ahead log by default, with Berkeley DB Java Edition as an alternative. Logging uses SLF4J/Logback; observability
 is provided via Micrometer/Prometheus metrics.
 
+**New here?** [docs/start-here.md](docs/start-here.md) ([PDF](docs/start-here.pdf)) shows in six
+steps which interfaces an application implements to become a complete Raft application.
+
 For a detailed system architecture with UML diagrams, see
 [docs/architecture.pdf](docs/architecture.pdf).
 For a quick API reference, see the
