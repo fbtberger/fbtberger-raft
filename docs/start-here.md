@@ -187,7 +187,7 @@ exactly that.
 | Large state | Override `prepareSnapshotWriter()` and `restoreSnapshot(InputStream)` | Snapshots are written and sent in chunks, never as one array. |
 | A second domain beside the first | One `StateMachineRegistration(name, stateMachine)` bean per domain; `submitCommand(name, command)` | One state machine, one domain. Each has its own snapshot section. |
 | Many state machines created at run time (for example one per user) | `StateMachineProvider` bean (`type()`, `open(CatalogEntry)`) | Raftwerk's catalog registers them through the log, so every node opens the same ones. |
-| Users spread over several Raft groups | `ShardingStrategyFactory` bean (`fbtberger-common`, package `com.fbtberger.common.sharding`) | Default: rendezvous hashing over the group ids. Every front-end, server and the rebalance tool must use the same strategy; changing it on a running system means rebalancing. |
+| Users spread over several Raft groups | `ShardingStrategyFactory` bean (package `com.fbtberger.raft.sharding`, small artifact `fbtberger-raft-sharding`) | Default: rendezvous hashing over the group ids. Every front-end, server and the rebalance tool must use the same strategy; changing it on a running system means rebalancing. |
 | Clients authenticated by Keycloak | `auth.keycloak.enabled=true`, `auth.keycloak.issuer=…`; or your own `TokenVerifier` bean | Roles `raft-read`, `raft-write`, `raft-admin`. |
 | Encrypted node-to-node traffic | `tls.*` properties (mTLS) | Certificates are reloaded without restart. |
 | Another transport or storage | `RaftTransportFactory` bean; `raft.storage.type=wal` (default), `bdb` or `memory` | The WAL is the default and recommended. |

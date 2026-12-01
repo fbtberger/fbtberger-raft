@@ -152,6 +152,19 @@ Timestamps never run backwards when a new leader's clock lags. Spring wiring:
 not on the whole library. Specification with UML:
 [docs/nondeterminism/nondeterminism-spec.md](docs/nondeterminism/nondeterminism-spec.md).
 
+## Several Raft groups (sharding)
+
+Package `com.fbtberger.raft.sharding`, moved here from fbtberger-common on 1 December 2026,
+in the small dependency-free artifact `com.fbtberger:fbtberger-raft-sharding` (directory
+`sharding/`), so a front-end can route without the consensus library. `ShardingStrategy`
+says which group holds a key (a user); `ShardingStrategyFactory` builds it for a list of
+group ids. The default is `RendezvousHash` (highest random weight over SHA-256): whoever
+knows the same group ids computes the same assignment, without a table; adding a group
+moves about one key in *n*. To exchange the algorithm, implement `ShardingStrategyFactory`
+and register it as a Spring bean, or name its class (`ShardingStrategyFactory.named`) in
+code without Spring. Every front-end, server and tool must use the same strategy, and
+changing it on a running system means moving the keys that now belong elsewhere.
+
 ## Project layout
 
 ```
