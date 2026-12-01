@@ -4,3 +4,8 @@
  */
 
 rootProject.name = "fbtberger-raft"
+
+// fbtberger/nondeterminism.proto as an artifact of its own (com.fbtberger:fbtberger-raft-nondeterminism-proto),
+// so a service's command module can import it without the consensus library. See its build file.
+include(":fbtberger-raft-nondeterminism-proto")
+project(":fbtberger-raft-nondeterminism-proto").projectDir = file("nondeterminism-proto")

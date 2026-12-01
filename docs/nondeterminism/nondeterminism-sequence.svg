@@ -1,0 +1,59 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 650' font-family='Helvetica, Arial, sans-serif'>
+<defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto'><path d='M0 0L10 5L0 10z' fill='#6e7781'/></marker></defs>
+<rect width='1000' height='650' fill='#ffffff'/>
+<text x='24' y='30' font-size='15' font-weight='600' text-anchor='start' fill='#1f2328'>Sequence: Raft routes each entry to one state machine; the issuer and the application never meet</text>
+<rect x='35' y='50' width='170' height='44' rx='4' fill='#ffffff' stroke='#6e7781' stroke-width='1.2'/>
+<text x='120' y='69' font-size='12' font-weight='600' text-anchor='middle' fill='#1f2328'>NondeterminismResolver</text>
+<text x='120' y='85' font-size='10.5' font-weight='400' text-anchor='middle' fill='#57606a'>(client side)</text>
+<line x1='120' y1='94' x2='120' y2='630' stroke='#d0d7de' stroke-width='1.2' stroke-dasharray='6 4'/>
+<rect x='245' y='50' width='170' height='44' rx='4' fill='#ffffff' stroke='#6e7781' stroke-width='1.2'/>
+<text x='330' y='69' font-size='12' font-weight='600' text-anchor='middle' fill='#1f2328'>RaftNode</text>
+<text x='330' y='85' font-size='10.5' font-weight='400' text-anchor='middle' fill='#57606a'>(leader, registry)</text>
+<line x1='330' y1='94' x2='330' y2='630' stroke='#d0d7de' stroke-width='1.2' stroke-dasharray='6 4'/>
+<rect x='435' y='50' width='170' height='44' rx='4' fill='#ffffff' stroke='#6e7781' stroke-width='1.2'/>
+<text x='520' y='77' font-size='12' font-weight='600' text-anchor='middle' fill='#1f2328'>Replicated log</text>
+<line x1='520' y1='94' x2='520' y2='630' stroke='#d0d7de' stroke-width='1.2' stroke-dasharray='6 4'/>
+<rect x='615' y='50' width='170' height='44' rx='4' fill='#ddf4ff' stroke='#0969da' stroke-width='2'/>
+<text x='700' y='69' font-size='12' font-weight='600' text-anchor='middle' fill='#1f2328'>ValueIssuerStateMachine</text>
+<text x='700' y='85' font-size='10.5' font-weight='400' text-anchor='middle' fill='#57606a'>&quot;fbt.values&quot;, every node</text>
+<line x1='700' y1='94' x2='700' y2='630' stroke='#d0d7de' stroke-width='1.2' stroke-dasharray='6 4'/>
+<rect x='795' y='50' width='170' height='44' rx='4' fill='#ffffff' stroke='#6e7781' stroke-width='1.2'/>
+<text x='880' y='69' font-size='12' font-weight='600' text-anchor='middle' fill='#1f2328'>Application</text>
+<text x='880' y='85' font-size='10.5' font-weight='400' text-anchor='middle' fill='#57606a'>StateMachine, every node</text>
+<line x1='880' y1='94' x2='880' y2='630' stroke='#d0d7de' stroke-width='1.2' stroke-dasharray='6 4'/>
+<rect x='20' y='108' width='960' height='22' fill='#f6f8fa' stroke='#d0d7de'/>
+<text x='30' y='123' font-size='11.5' font-weight='600' text-anchor='start' fill='#1f2328'>Step 1: obtain the values</text>
+<line x1='120' y1='156' x2='330' y2='156' stroke='#6e7781' stroke-width='1.2' marker-end='url(#a)'/>
+<text x='225.0' y='150' font-size='11' font-weight='400' text-anchor='middle' fill='#1f2328'>1  submit(&quot;fbt.values&quot;, issue command)</text>
+<line x1='330' y1='186' x2='700' y2='186' stroke='#6e7781' stroke-width='1.2' marker-end='url(#a)'/>
+<text x='515.0' y='180' font-size='11' font-weight='400' text-anchor='middle' fill='#1f2328'>2  prepare(command)  -  leader only, before the append</text>
+<rect x='710' y='194' width='250' height='24' fill='#fff8c5' stroke='#d4a72c'/>
+<text x='718' y='210' font-size='10.5' font-weight='400' text-anchor='start' fill='#1f2328'>stamp the leader clock and a 32-byte seed</text>
+<line x1='700' y1='236' x2='330' y2='236' stroke='#6e7781' stroke-width='1.2' stroke-dasharray='5 4' marker-end='url(#a)'/>
+<text x='515.0' y='230' font-size='11' font-weight='400' text-anchor='middle' fill='#57606a'>stamped command</text>
+<line x1='330' y1='266' x2='520' y2='266' stroke='#6e7781' stroke-width='1.2' marker-end='url(#a)'/>
+<text x='425.0' y='260' font-size='11' font-weight='400' text-anchor='middle' fill='#1f2328'>3  append NamedCommand, replicate</text>
+<line x1='520' y1='296' x2='700' y2='296' stroke='#6e7781' stroke-width='1.2' marker-end='url(#a)'/>
+<text x='610.0' y='290' font-size='11' font-weight='400' text-anchor='middle' fill='#1f2328'>4  apply(index, stamped command)</text>
+<rect x='710' y='304' width='250' height='66' fill='#fff8c5' stroke='#d4a72c'/>
+<text x='718' y='320' font-size='10.5' font-weight='400' text-anchor='start' fill='#1f2328'>no clock, no random source:</text>
+<text x='718' y='334' font-size='10.5' font-weight='400' text-anchor='start' fill='#1f2328'>timestamp = max(stamp, last issued)</text>
+<text x='718' y='348' font-size='10.5' font-weight='400' text-anchor='start' fill='#1f2328'>sequences continue from replicated state</text>
+<text x='718' y='362' font-size='10.5' font-weight='400' text-anchor='start' fill='#1f2328'>UUID, random = SHA-256(seed, kind, position)</text>
+<line x1='700' y1='386' x2='120' y2='386' stroke='#6e7781' stroke-width='1.2' stroke-dasharray='5 4' marker-end='url(#a)'/>
+<text x='410' y='380' font-size='11' font-weight='400' text-anchor='middle' fill='#57606a'>5  IssueResult</text>
+<rect x='20' y='402' width='960' height='22' fill='#f6f8fa' stroke='#d0d7de'/>
+<text x='30' y='417' font-size='11.5' font-weight='600' text-anchor='start' fill='#1f2328'>Step 2: send the command</text>
+<circle cx='120' cy='446' r='4' fill='#0969da'/>
+<text x='132' y='450' font-size='11' font-weight='400' text-anchor='start' fill='#1f2328'>6  fill the marked fields</text>
+<line x1='120' y1='482' x2='330' y2='482' stroke='#6e7781' stroke-width='1.2' marker-end='url(#a)'/>
+<text x='225.0' y='476' font-size='11' font-weight='400' text-anchor='middle' fill='#1f2328'>7  submit(&quot;&quot;, completed command)</text>
+<rect x='340' y='490' width='230' height='24' fill='#fff8c5' stroke='#d4a72c'/>
+<text x='348' y='506' font-size='10.5' font-weight='400' text-anchor='start' fill='#1f2328'>application: not prepared, not inspected</text>
+<line x1='330' y1='542' x2='520' y2='542' stroke='#6e7781' stroke-width='1.2' marker-end='url(#a)'/>
+<text x='425.0' y='536' font-size='11' font-weight='400' text-anchor='middle' fill='#1f2328'>8  append command, replicate</text>
+<line x1='520' y1='574' x2='880' y2='574' stroke='#6e7781' stroke-width='1.2' marker-end='url(#a)'/>
+<text x='700' y='568' font-size='11' font-weight='400' text-anchor='middle' fill='#1f2328'>9  apply(index, completed command)  -  the issuer is not involved</text>
+<line x1='880' y1='612' x2='120' y2='612' stroke='#6e7781' stroke-width='1.2' stroke-dasharray='5 4' marker-end='url(#a)'/>
+<text x='500' y='606' font-size='11' font-weight='400' text-anchor='middle' fill='#57606a'>10  result</text>
+</svg>

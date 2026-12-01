@@ -1,0 +1,141 @@
+/*
+ * Copyright 2026 fbtBerger Technology
+ * SPDX-License-Identifier: Apache-2.0
+ */
+syntax = "proto3";
+
+package fbtberger.nondeterminism;
+
+import "google/protobuf/descriptor.proto";
+
+option java_package = "com.fbtberger.raft.nondeterminism.proto";
+option java_multiple_files = true;
+option java_outer_classname = "NondeterminismProto";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Annotations
+//
+// A command message marks the fields whose value must not be chosen by the
+// state machine. The resolver obtains those values from the Raft leader and
+// fills them in before the command is submitted:
+//
+//   import "fbtberger/nondeterminism.proto";
+//
+//   message CreateOrder {
+//     int64 order_id = 1 [(fbtberger.nondeterminism.resolve) = SEQUENCE,
+//                         (fbtberger.nondeterminism.sequence) = "orders"];
+//     string correlation_id = 2 [(fbtberger.nondeterminism.resolve) = UUID];
+//     int64 created_at = 3 [(fbtberger.nondeterminism.resolve) = TIMESTAMP];
+//   }
+// ─────────────────────────────────────────────────────────────────────────────
+
+// What kind of value a marked field receives.
+enum ValueKind {
+  VALUE_KIND_UNSPECIFIED = 0;
+
+  // The issue time. 64-bit integer (milliseconds since the epoch), string
+  // (ISO-8601 UTC instant) or google.protobuf.Timestamp. All TIMESTAMP fields of
+  // one command receive the same value; it never decreases in log order.
+  TIMESTAMP = 1;
+
+  // A version 4 UUID. string (canonical text) or bytes (16 bytes).
+  UUID = 2;
+
+  // 64 random bits. 64-bit integer, 32-bit integer (the low 32 bits) or bytes
+  // (8 bytes).
+  RANDOM = 3;
+
+  // The next number of a named sequence, starting at 1. 64-bit integer. Never
+  // issued twice; gaps are possible.
+  SEQUENCE = 4;
+}
+
+extend google.protobuf.FieldOptions {
+  // Marks a field to be filled in before the command is submitted.
+  ValueKind resolve = 50701;
+
+  // Names the sequence of a SEQUENCE field. Without it the sequence is named
+  // after the field's full name, e.g. "shop.CreateOrder.order_id".
+  string sequence = 50702;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Wire messages between the resolver and the issuing state machine
+//
+// An issue command is a serialized IssueCommand, submitted to the Raft state
+// machine registered under the name "fbt.values". Raft routes it there by name;
+// it carries no prefix of its own.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Asks the cluster to issue values. Sent by the resolver.
+message IssueCommand {
+  // Whether an issue timestamp is wanted.
+  bool timestamp = 1;
+  // How many UUIDs are wanted.
+  uint32 uuids = 2;
+  // How many random numbers are wanted.
+  uint32 randoms = 3;
+  // Which sequences, and how many numbers of each.
+  repeated SequenceDemand sequences = 4;
+
+  // Written by the leader before the command is appended to the log, and by
+  // nobody else: whatever a client puts here is overwritten.
+  LeaderStamp stamp = 15;
+}
+
+message SequenceDemand {
+  string name = 1;
+  uint32 count = 2;
+}
+
+// The only non-deterministic input of the whole mechanism.
+message LeaderStamp {
+  // The leader's wall clock, milliseconds since the epoch.
+  int64 clock_millis = 1;
+  // 32 random bytes; UUIDs and random numbers are derived from it.
+  bytes seed = 2;
+}
+
+// The result of applying an IssueCommand.
+message IssueResult {
+  enum Status {
+    OK = 0;
+    // The command reached the log without a leader stamp.
+    NOT_STAMPED = 1;
+    // The command is not an IssueCommand, or a sequence has no name.
+    MALFORMED = 2;
+    // More values were requested than one command may issue.
+    LIMIT_EXCEEDED = 3;
+  }
+  Status status = 1;
+  // Present when a timestamp was requested.
+  optional int64 timestamp_millis = 2;
+  // 16 bytes each, in request order.
+  repeated bytes uuids = 3;
+  repeated fixed64 randoms = 4;
+  // One grant per demand, in request order.
+  repeated SequenceGrant sequences = 5;
+}
+
+// The numbers first .. first + count - 1 of a sequence.
+message SequenceGrant {
+  string name = 1;
+  int64 first = 2;
+  uint32 count = 3;
+}
+
+// The issuer's own state: the whole snapshot of ValueIssuerStateMachine.
+message IssuerSnapshot {
+  // Absent until the first timestamp has been issued.
+  optional int64 last_timestamp_millis = 1;
+  // Sorted by name, and deliberately not a map: map fields have no defined
+  // serialization order, and two nodes in the same state must write the same bytes.
+  repeated SequenceState sequences = 2;
+  int64 applied_index = 3;
+}
+
+message SequenceState {
+  string name = 1;
+  // The last number issued.
+  int64 last = 2;
+}

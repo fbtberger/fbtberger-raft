@@ -4,7 +4,9 @@
  */
 
 plugins {
-    java
+    // java-library rather than java: the value issuer's API exposes the messages of
+    // fbtberger-raft-nondeterminism-proto, so that one dependency is `api`.
+    `java-library`
     jacoco
     id("com.google.protobuf") version "0.9.4"
     id("com.github.johnrengelman.shadow") version "8.1.1"
@@ -78,6 +80,8 @@ val nettyVersion = "4.1.108.Final"
 dependencies {
     // Protocol Buffers
     implementation("com.google.protobuf:protobuf-java:$protobufVersion")
+    // The value issuer's messages and field options (com.fbtberger.raft.nondeterminism.proto).
+    api(project(":fbtberger-raft-nondeterminism-proto"))
 
     // gRPC
     implementation("io.grpc:grpc-netty-shaded:$grpcVersion")
@@ -132,6 +136,8 @@ dependencies {
     testImplementation("io.grpc:grpc-inprocess:$grpcVersion")
     testImplementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
     testImplementation("org.awaitility:awaitility:4.2.1")
+    // The value issuer tests (com.fbtberger.raft.nondeterminism) came from fbtberger-common with AssertJ.
+    testImplementation("org.assertj:assertj-core:3.26.3")
     // Visible to tests that assert on what a node logged: a refusal nobody can read is the
     // defect RefusedVoteSaysWhyTest exists for. At runtime this is already the backend.
     testImplementation("ch.qos.logback:logback-classic:1.5.6")
