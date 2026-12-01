@@ -1,4 +1,15 @@
-# fbtberger-raft
+# Raftwerk (fbtberger-raft)
+
+**Raftwerk** is the product name of this library. The repository is
+[fbtberger/raftwerk](https://github.com/fbtberger/raftwerk) (renamed from `fbtberger-raft` on
+1 December 2026; old links redirect). The Gradle project, the artifact
+`com.fbtberger:fbtberger-raft` and the Java packages keep their names, and the consuming
+builds still expect the checkout in a sibling directory called `fbtberger-raft`:
+
+```sh
+git clone https://github.com/fbtberger/raftwerk.git fbtberger-raft
+```
+
 
 A from-scratch Java 17 implementation of the Raft consensus algorithm, following
 Ongaro & Ousterhout's *"In Search of an Understandable Consensus Algorithm"* and
