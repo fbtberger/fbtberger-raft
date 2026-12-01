@@ -1,0 +1,67 @@
+/*
+ * Copyright 2026 fbtBerger Technology
+ * SPDX-License-Identifier: Apache-2.0
+ */
+syntax = "proto3";
+
+package fbtberger.example;
+
+import "fbtberger/nondeterminism.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.fbtberger.raft.nondeterminism.example";
+option java_multiple_files = true;
+
+// The example command of the specification: every kind once.
+message CreateOrder {
+  int64 order_id = 1 [(fbtberger.nondeterminism.resolve) = SEQUENCE,
+                      (fbtberger.nondeterminism.sequence) = "orders"];
+  string correlation_id = 2 [(fbtberger.nondeterminism.resolve) = UUID];
+  int64 created_at = 3 [(fbtberger.nondeterminism.resolve) = TIMESTAMP];
+  int64 salt = 4 [(fbtberger.nondeterminism.resolve) = RANDOM];
+  string customer = 5;
+  repeated OrderLine lines = 6;
+  Audit audit = 7;
+  map<string, OrderLine> lines_by_sku = 8;
+}
+
+message OrderLine {
+  // No sequence name: the sequence is "fbtberger.example.OrderLine.line_id".
+  int64 line_id = 1 [(fbtberger.nondeterminism.resolve) = SEQUENCE];
+  string sku = 2;
+}
+
+message Audit {
+  google.protobuf.Timestamp recorded_at = 1 [(fbtberger.nondeterminism.resolve) = TIMESTAMP];
+  string recorded_at_text = 2 [(fbtberger.nondeterminism.resolve) = TIMESTAMP];
+  bytes trace_id = 3 [(fbtberger.nondeterminism.resolve) = UUID];
+  bytes nonce = 4 [(fbtberger.nondeterminism.resolve) = RANDOM];
+  sfixed32 bucket = 5 [(fbtberger.nondeterminism.resolve) = RANDOM];
+  optional int64 reviewed_at = 6 [(fbtberger.nondeterminism.resolve) = TIMESTAMP];
+}
+
+// Carries no annotation anywhere.
+message CancelOrder {
+  int64 order_id = 1;
+  string reason = 2;
+}
+
+// Each of the following is an annotation the resolver must refuse.
+message BadRepeated {
+  repeated int64 ids = 1 [(fbtberger.nondeterminism.resolve) = SEQUENCE];
+}
+
+message BadOneof {
+  oneof choice {
+    string token = 1 [(fbtberger.nondeterminism.resolve) = UUID];
+    string other = 2;
+  }
+}
+
+message BadType {
+  bool created = 1 [(fbtberger.nondeterminism.resolve) = TIMESTAMP];
+}
+
+message BadSequenceType {
+  int32 id = 1 [(fbtberger.nondeterminism.resolve) = SEQUENCE];
+}

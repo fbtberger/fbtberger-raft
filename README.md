@@ -110,6 +110,34 @@ For a quick API reference, see the
   with Keycloak and mutual TLS (`deploy/compose`)
 - **JaCoCo** test coverage reporting
 
+## Non-deterministic values (value issuer)
+
+Package `com.fbtberger.raft.nondeterminism`, moved here from fbtberger-common on
+1 December 2026. A command declares in its Protobuf definition which fields need a
+timestamp, UUID, random number or sequence number:
+
+```protobuf
+import "fbtberger/nondeterminism.proto";
+
+message CreateOrder {
+  int64 order_id = 1 [(fbtberger.nondeterminism.resolve) = SEQUENCE,
+                      (fbtberger.nondeterminism.sequence) = "orders"];
+  string correlation_id = 2 [(fbtberger.nondeterminism.resolve) = UUID];
+  int64 created_at = 3 [(fbtberger.nondeterminism.resolve) = TIMESTAMP];
+}
+```
+
+`NondeterminismResolver` obtains the values from the leader, where
+`ValueIssuerStateMachine` (registered as `fbt.values`) issues them and writes them to
+the log, so they are replicated and never issued twice, also after a leader change.
+Timestamps never run backwards when a new leader's clock lags. Spring wiring:
+`ValueIssuerConfiguration` and `NondeterminismMetricsConfiguration` on a node,
+`NondeterminismConfiguration` on a client. A module that only compiles command
+`.proto` files depends on the small artifact
+`com.fbtberger:fbtberger-raft-nondeterminism-proto` (directory `nondeterminism-proto/`),
+not on the whole library. Specification with UML:
+[docs/nondeterminism/nondeterminism-spec.md](docs/nondeterminism/nondeterminism-spec.md).
+
 ## Project layout
 
 ```
