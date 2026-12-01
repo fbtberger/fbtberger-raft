@@ -198,6 +198,14 @@ tasks.jacocoTestReport {
 tasks.jar {
     manifest {
         attributes["Main-Class"] = "com.fbtberger.raft.RaftServer"
+        attributes["Bundle-License"] = "Apache-2.0"
+    }
+}
+
+// Every jar this build produces carries the licence it is distributed under (Apache-2.0, §4).
+allprojects {
+    tasks.withType<Jar>().configureEach {
+        from(rootProject.files("LICENSE", "NOTICE")) { into("META-INF") }
     }
 }
 

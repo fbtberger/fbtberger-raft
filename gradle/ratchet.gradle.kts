@@ -1,3 +1,8 @@
+/*
+ * Copyright 2026 fbtBerger Technology
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 // A ratchet for the two numbers that say how good the tests are.
 //
 // Coverage says a line ran. Mutation testing says a test would have NOTICED had the line been
