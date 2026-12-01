@@ -1,11 +1,6 @@
 /*
- * Copyright 2026 fbtBerger Technology. All rights reserved.
- *
- * Proprietary and confidential. Unauthorised copying, distribution, modification or
- * use of this file, in source or binary form, via any medium, is prohibited without
- * the prior written permission of fbtBerger Technology.
- *
- * SPDX-License-Identifier: LicenseRef-fbtBerger-Proprietary
+ * Copyright 2026 fbtBerger Technology
+ * SPDX-License-Identifier: Apache-2.0
  */
 package com.fbtberger.raft.client;
 

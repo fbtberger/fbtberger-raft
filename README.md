@@ -155,6 +155,7 @@ not on the whole library. Specification with UML:
 fbtberger-raft/
 ├── build.gradle.kts
 ├── LICENSE                         # Apache 2.0
+├── NOTICE                          # copyright notice that goes with the licence
 ├── config/
 │   ├── Dockerfile                  # container image for the raft node
 │   ├── node1.properties            # example 3-node cluster config
