@@ -1,6 +1,6 @@
 # Specification: Resolving non-deterministic values before Raft apply
 
-Version 2, 27 November 2026; moved 1 December 2026. Applies to `fbtberger-raft`:
+Version 2, 27 November 2026; moved 1 December 2026. Applies to Raftwerk:
 the value issuer in package `com.fbtberger.raft.nondeterminism`, and the named
 state machines and `LeaderPreparation` it builds on. Until 1 December 2026 the
 value issuer lived in `fbtberger-common` (package
@@ -16,7 +16,7 @@ entry to the state machine the entry names.
 A command that needs a timestamp, a UUID, a random number or a sequence number
 gets those values from the Raft leader before it is submitted, so the
 application state machine only ever sees finished commands. The extension lives
-in `fbtberger-raft` (package `com.fbtberger.raft.nondeterminism`), beside the
+in Raftwerk (package `com.fbtberger.raft.nondeterminism`), beside the
 named state machines and the optional leader-side hook it uses.
 
 The words MUST, MUST NOT and MAY are requirements on the implementation.
@@ -49,7 +49,7 @@ Goals:
 Non-goals:
 
 - Results of external calls (HTTP, database lookups). The leader would have to block for them.
-- Exactly-once execution of a retried command. That is the job of client sessions in `fbtberger-raft`; section 7 says how the two fit together.
+- Exactly-once execution of a retried command. That is the job of client sessions in Raftwerk; section 7 says how the two fit together.
 - Commands that are not Protobuf messages, such as text commands. Only Protobuf messages carry annotations.
 
 ## 3 Flow
@@ -156,20 +156,20 @@ Rules for the resolver:
 
 | Component | Repository | Responsibility |
 | --- | --- | --- |
-| `StateMachineRegistry` | fbtberger-raft | The application state machine plus named ones. Resolves a name, and packs and unpacks one snapshot section per state machine. |
-| `StateMachineRegistration` | fbtberger-raft | Spring bean type that adds one named state machine to the node. The application's stays the only `StateMachine` bean. |
-| `LogEntry.named_command` | fbtberger-raft | Third kind of log entry beside `command` and `configuration`: a state machine name and the command bytes. |
-| `LeaderPreparation` | fbtberger-raft | Optional interface with `prepare(byte[])`. Called on the leader only, once per submission, before the append, and only for a state machine that implements it. `StateMachine` itself has no such hook. |
-| `RaftNode.submitCommand(name, command)` | fbtberger-raft | Looks up the state machine, prepares if it asks for it, appends a plain or a named entry. An unknown name fails the request and appends nothing. |
-| `RaftClient.submit(name, command)` | fbtberger-raft | The same over gRPC (`SubmitRequest.state_machine`). |
-| `nondeterminism.proto` | fbtberger-raft | The field options `resolve` and `sequence`, and the messages `IssueCommand`, `LeaderStamp`, `IssueResult` and `IssuerSnapshot`. |
-| `ValueIssuerStateMachine` | fbtberger-raft | A state machine with one domain, registered as `fbt.values`. Stamps issue commands in `prepare`, issues values in `apply`, and snapshots its own state. It never sees an application command. |
-| `LeaderValueSource` | fbtberger-raft | The leader's clock and random source. Replaceable in tests. |
-| `NondeterminismResolver` | fbtberger-raft | Client side. Reads the annotations, obtains the values, fills the fields, submits the command. |
-| `CommandSubmitter` | fbtberger-raft | Port with one method, `byte[] submit(String stateMachine, byte[] command)`. Bound to `RaftClient.submit` or to `RaftNode.submitCommand`. |
-| `IssueListener`, `MicrometerIssueListener` | fbtberger-raft | Counters `fbtberger.nondeterminism.issued` (tag `kind`) and `fbtberger.nondeterminism.refused` (tag `status`). |
-| `NondeterminismConfiguration` | fbtberger-raft | Spring configuration for a client: the resolver. |
-| `ValueIssuerConfiguration`, `NondeterminismMetricsConfiguration` | fbtberger-raft | Spring configurations for a server node: the issuer as a `StateMachineRegistration`, and the Micrometer listener. |
+| `StateMachineRegistry` | Raftwerk | The application state machine plus named ones. Resolves a name, and packs and unpacks one snapshot section per state machine. |
+| `StateMachineRegistration` | Raftwerk | Spring bean type that adds one named state machine to the node. The application's stays the only `StateMachine` bean. |
+| `LogEntry.named_command` | Raftwerk | Third kind of log entry beside `command` and `configuration`: a state machine name and the command bytes. |
+| `LeaderPreparation` | Raftwerk | Optional interface with `prepare(byte[])`. Called on the leader only, once per submission, before the append, and only for a state machine that implements it. `StateMachine` itself has no such hook. |
+| `RaftNode.submitCommand(name, command)` | Raftwerk | Looks up the state machine, prepares if it asks for it, appends a plain or a named entry. An unknown name fails the request and appends nothing. |
+| `RaftClient.submit(name, command)` | Raftwerk | The same over gRPC (`SubmitRequest.state_machine`). |
+| `nondeterminism.proto` | Raftwerk | The field options `resolve` and `sequence`, and the messages `IssueCommand`, `LeaderStamp`, `IssueResult` and `IssuerSnapshot`. |
+| `ValueIssuerStateMachine` | Raftwerk | A state machine with one domain, registered as `fbt.values`. Stamps issue commands in `prepare`, issues values in `apply`, and snapshots its own state. It never sees an application command. |
+| `LeaderValueSource` | Raftwerk | The leader's clock and random source. Replaceable in tests. |
+| `NondeterminismResolver` | Raftwerk | Client side. Reads the annotations, obtains the values, fills the fields, submits the command. |
+| `CommandSubmitter` | Raftwerk | Port with one method, `byte[] submit(String stateMachine, byte[] command)`. Bound to `RaftClient.submit` or to `RaftNode.submitCommand`. |
+| `IssueListener`, `MicrometerIssueListener` | Raftwerk | Counters `fbtberger.nondeterminism.issued` (tag `kind`) and `fbtberger.nondeterminism.refused` (tag `status`). |
+| `NondeterminismConfiguration` | Raftwerk | Spring configuration for a client: the resolver. |
+| `ValueIssuerConfiguration`, `NondeterminismMetricsConfiguration` | Raftwerk | Spring configurations for a server node: the issuer as a `StateMachineRegistration`, and the Micrometer listener. |
 
 The issue command and its answer:
 
@@ -228,9 +228,9 @@ class OrdersClientConfiguration {
 Without Spring, a node is built with
 `new StateMachineRegistry(orders, Map.of(ValueIssuerStateMachine.NAME, new ValueIssuerStateMachine()))`.
 
-Dependencies: none beyond those `fbtberger-raft` already has (`protobuf-java`,
+Dependencies: none beyond those Raftwerk already has (`protobuf-java`,
 Micrometer, Spring context, SLF4J). In `fbtberger-common` Micrometer and Spring
-were compile-only; in `fbtberger-raft` they are regular dependencies anyway.
+were compile-only; in Raftwerk they are regular dependencies anyway.
 
 ## 6 Guarantees and failure cases
 
@@ -291,9 +291,9 @@ Tests:
 
 | Test class | Covers |
 | --- | --- |
-| `LeaderPreparationTest` (fbtberger-raft) | `prepare` runs on the leader, its result is appended and applied, a failure appends nothing, a follower never calls it, a state machine without the interface is left alone |
-| `NamedStateMachineTest` (fbtberger-raft) | A plain command reaches only the application, a named one only its state machine; the log entry kinds; unknown names; queries by name; both states survive snapshot and restart |
-| `StateMachineRegistryTest` (fbtberger-raft) | Names, the snapshot container byte by byte, snapshots without a container, unknown and cut-off sections |
+| `LeaderPreparationTest` (Raftwerk) | `prepare` runs on the leader, its result is appended and applied, a failure appends nothing, a follower never calls it, a state machine without the interface is left alone |
+| `NamedStateMachineTest` (Raftwerk) | A plain command reaches only the application, a named one only its state machine; the log entry kinds; unknown names; queries by name; both states survive snapshot and restart |
+| `StateMachineRegistryTest` (Raftwerk) | Names, the snapshot container byte by byte, snapshots without a container, unknown and cut-off sections |
 | `ValueIssuerStateMachineTest` | Issuing, monotonic time, determinism across three replicas, replay, refusals, separation from the application, snapshots |
 | `NondeterminismResolverTest` | Every kind and field type, nested, repeated and map messages, pre-filled fields, invalid annotations, error reporting, retries |
 | `MicrometerIssueListenerTest` | Counters, and that a failing listener cannot change a result |
@@ -303,7 +303,7 @@ Tests:
 
 Exactly-once:
 
-- `fbtberger-raft` has client sessions. `RaftClient` gives every command a
+- Raftwerk has client sessions. `RaftClient` gives every command a
   client id and a sequence number and keeps both across its retries, also for a
   named state machine. The cluster applies such a command once and answers a
   repeat with the first result, whoever is leader by then.
@@ -319,7 +319,7 @@ Exactly-once:
 
 Open points:
 
-- Rolling upgrade: all servers need the new `fbtberger-raft` and the registered
+- Rolling upgrade: all servers need the new Raftwerk and the registered
   issuer before the first client sends an annotated command. A server that
   predates named commands reads such an entry as an empty application command.
 - Sequence blocks: the resolver could fetch numbers in blocks to save log

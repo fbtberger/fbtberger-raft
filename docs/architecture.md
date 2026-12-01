@@ -1,5 +1,5 @@
 ---
-title: "fbtberger-raft System Architecture"
+title: "Raftwerk System Architecture"
 author: "Felix Berger"
 date: "June 2026"
 geometry: margin=2.5cm
@@ -11,7 +11,7 @@ header-includes:
 
 # 1. Overview
 
-**fbtberger-raft** is a from-scratch Java 17 implementation of the Raft consensus algorithm,
+**Raftwerk** is a from-scratch Java 17 implementation of the Raft consensus algorithm,
 following Ongaro & Ousterhout's *"In Search of an Understandable Consensus Algorithm"*
 and the PhD dissertation *"Consensus: Bridging Theory and Practice"*.
 

@@ -1,5 +1,5 @@
 ---
-title: "fbtberger-raft Developer Cheatsheet"
+title: "Raftwerk Developer Cheatsheet"
 author: "Felix Berger"
 date: "June 2026"
 geometry: margin=2cm
