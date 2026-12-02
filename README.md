@@ -20,6 +20,9 @@ layer (gRPC, Netty TCP, or Hadoop RPC); persistent state is stored in a segmente
 write-ahead log by default, with Berkeley DB Java Edition as an alternative. Logging uses SLF4J/Logback; observability
 is provided via Micrometer/Prometheus metrics.
 
+**New here?** [docs/start-here.md](docs/start-here.md) ([PDF](docs/start-here.pdf)) shows in six
+steps which interfaces an application implements to become a complete Raft application.
+
 For a detailed system architecture with UML diagrams, see
 [docs/architecture.pdf](docs/architecture.pdf).
 For a quick API reference, see the
@@ -148,6 +151,19 @@ Timestamps never run backwards when a new leader's clock lags. Spring wiring:
 `com.fbtberger:fbtberger-raft-nondeterminism-proto` (directory `nondeterminism-proto/`),
 not on the whole library. Specification with UML:
 [docs/nondeterminism/nondeterminism-spec.md](docs/nondeterminism/nondeterminism-spec.md).
+
+## Several Raft groups (sharding)
+
+Package `com.fbtberger.raft.sharding`, moved here from fbtberger-common on 1 December 2026,
+in the small dependency-free artifact `com.fbtberger:fbtberger-raft-sharding` (directory
+`sharding/`), so a front-end can route without the consensus library. `ShardingStrategy`
+says which group holds a key (a user); `ShardingStrategyFactory` builds it for a list of
+group ids. The default is `RendezvousHash` (highest random weight over SHA-256): whoever
+knows the same group ids computes the same assignment, without a table; adding a group
+moves about one key in *n*. To exchange the algorithm, implement `ShardingStrategyFactory`
+and register it as a Spring bean, or name its class (`ShardingStrategyFactory.named`) in
+code without Spring. Every front-end, server and tool must use the same strategy, and
+changing it on a running system means moving the keys that now belong elsewhere.
 
 ## Project layout
 

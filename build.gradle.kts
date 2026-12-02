@@ -82,6 +82,8 @@ dependencies {
     implementation("com.google.protobuf:protobuf-java:$protobufVersion")
     // The value issuer's messages and field options (com.fbtberger.raft.nondeterminism.proto).
     api(project(":fbtberger-raft-nondeterminism-proto"))
+    // Several Raft groups: which group holds a key. Small and dependency-free; see sharding/.
+    api(project(":fbtberger-raft-sharding"))
 
     // gRPC
     implementation("io.grpc:grpc-netty-shaded:$grpcVersion")

@@ -34,7 +34,7 @@ class LicenseHeaderTest {
     void everySourceFileDeclaresApache2() throws IOException {
         List<String> offending = new ArrayList<>();
         int checked = 0;
-        for (String root : List.of("src", "nondeterminism-proto/src", "scripts", "gradle")) {
+        for (String root : List.of("src", "nondeterminism-proto/src", "sharding/src", "scripts", "gradle")) {
             Path dir = Path.of(root);
             if (!Files.isDirectory(dir)) {
                 continue;
