@@ -11,16 +11,15 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 
 /**
- * The Spring wiring of the Start Here guide: the application's state machine as a bean,
- * everything else (storage, transport, client service, metrics, health) from
- * {@link RaftNodeConfiguration}.
+ * The Spring wiring of the Start Here guide: the application's state machine as a bean, everything
+ * else (storage, transport, client service, metrics, health) from {@link RaftNodeConfiguration}.
  */
 @Configuration
 @Import(RaftNodeConfiguration.class)
 public class CounterNodeConfiguration {
 
-    @Bean
-    public StateMachine stateMachine() {
-        return new CounterStateMachine();
-    }
+  @Bean
+  public StateMachine stateMachine() {
+    return new CounterStateMachine();
+  }
 }

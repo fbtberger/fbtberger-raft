@@ -10,9 +10,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Spring wiring for a server node: registers the value issuer with the node's
- * {@code RaftNode} as a state machine of its own, under
- * {@link ValueIssuerStateMachine#NAME}.
+ * Spring wiring for a server node: registers the value issuer with the node's {@code RaftNode} as a
+ * state machine of its own, under {@link ValueIssuerStateMachine#NAME}.
  *
  * <pre>
  *   &#64;Configuration
@@ -26,33 +25,31 @@ import org.springframework.context.annotation.Configuration;
  *   }
  * </pre>
  *
- * <p>The issuer is published as a {@link StateMachineRegistration}, not as a
- * {@code StateMachine} bean. The application's state machine therefore stays the
- * only bean of that type: nothing is wrapped and nothing has to be marked
- * primary. fbtberger-raft's {@code RaftNodeConfiguration} collects every
- * registration; a node built by hand passes the issuer to
- * {@code StateMachineRegistry} itself.
+ * <p>The issuer is published as a {@link StateMachineRegistration}, not as a {@code StateMachine}
+ * bean. The application's state machine therefore stays the only bean of that type: nothing is
+ * wrapped and nothing has to be marked primary. fbtberger-raft's {@code RaftNodeConfiguration}
+ * collects every registration; a node built by hand passes the issuer to {@code
+ * StateMachineRegistry} itself.
  *
- * <p>Every server of the cluster must import this, and every server must run a
- * fbtberger-raft version with named state machines before the first command
- * with a marked field is sent.
+ * <p>Every server of the cluster must import this, and every server must run a fbtberger-raft
+ * version with named state machines before the first command with a marked field is sent.
  *
- * <p>The {@link IssueListener} comes from
- * {@link NondeterminismMetricsConfiguration} when Micrometer is in use, and is
- * {@link IssueListener#NOOP} otherwise.
+ * <p>The {@link IssueListener} comes from {@link NondeterminismMetricsConfiguration} when
+ * Micrometer is in use, and is {@link IssueListener#NOOP} otherwise.
  */
 @Configuration(proxyBeanMethods = false)
 public class ValueIssuerConfiguration {
 
-    @Bean
-    public LeaderValueSource leaderValueSource() {
-        return LeaderValueSource.system();
-    }
+  @Bean
+  public LeaderValueSource leaderValueSource() {
+    return LeaderValueSource.system();
+  }
 
-    @Bean
-    public StateMachineRegistration valueIssuerRegistration(LeaderValueSource source,
-                                                           ObjectProvider<IssueListener> listener) {
-        return new StateMachineRegistration(ValueIssuerStateMachine.NAME,
-                new ValueIssuerStateMachine(source, listener.getIfAvailable(() -> IssueListener.NOOP)));
-    }
+  @Bean
+  public StateMachineRegistration valueIssuerRegistration(
+      LeaderValueSource source, ObjectProvider<IssueListener> listener) {
+    return new StateMachineRegistration(
+        ValueIssuerStateMachine.NAME,
+        new ValueIssuerStateMachine(source, listener.getIfAvailable(() -> IssueListener.NOOP)));
+  }
 }

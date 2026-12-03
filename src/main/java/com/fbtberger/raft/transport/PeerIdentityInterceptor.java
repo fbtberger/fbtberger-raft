@@ -11,11 +11,10 @@ import io.grpc.Metadata;
 import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
-
-import javax.net.ssl.SSLPeerUnverifiedException;
-import javax.net.ssl.SSLSession;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.SSLSession;
 
 /**
  * Lifts the client certificate's node id out of the TLS session and into the call {@link Context},
@@ -33,27 +32,27 @@ import java.security.cert.X509Certificate;
  */
 public final class PeerIdentityInterceptor implements ServerInterceptor {
 
-    @Override
-    public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(
-            ServerCall<ReqT, RespT> call, Metadata headers, ServerCallHandler<ReqT, RespT> next) {
+  @Override
+  public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(
+      ServerCall<ReqT, RespT> call, Metadata headers, ServerCallHandler<ReqT, RespT> next) {
 
-        String nodeId = null;
-        SSLSession session = call.getAttributes().get(Grpc.TRANSPORT_ATTR_SSL_SESSION);
-        if (session != null) {
-            try {
-                Certificate[] chain = session.getPeerCertificates();
-                if (chain != null && chain.length > 0 && chain[0] instanceof X509Certificate leaf) {
-                    nodeId = PeerIdentity.fromCertificate(leaf);
-                }
-            } catch (SSLPeerUnverifiedException e) {
-                // No client certificate on this session. With ClientAuth.REQUIRE the handshake
-                // would already have failed, so this is the plaintext / one-way-TLS case: leave
-                // the identity unset and let the server decide whether that is acceptable.
-                nodeId = null;
-            }
+    String nodeId = null;
+    SSLSession session = call.getAttributes().get(Grpc.TRANSPORT_ATTR_SSL_SESSION);
+    if (session != null) {
+      try {
+        Certificate[] chain = session.getPeerCertificates();
+        if (chain != null && chain.length > 0 && chain[0] instanceof X509Certificate leaf) {
+          nodeId = PeerIdentity.fromCertificate(leaf);
         }
-
-        Context context = Context.current().withValue(PeerIdentity.AUTHENTICATED_NODE_ID, nodeId);
-        return Contexts.interceptCall(context, call, headers, next);
+      } catch (SSLPeerUnverifiedException e) {
+        // No client certificate on this session. With ClientAuth.REQUIRE the handshake
+        // would already have failed, so this is the plaintext / one-way-TLS case: leave
+        // the identity unset and let the server decide whether that is acceptable.
+        nodeId = null;
+      }
     }
+
+    Context context = Context.current().withValue(PeerIdentity.AUTHENTICATED_NODE_ID, nodeId);
+    return Contexts.interceptCall(context, call, headers, next);
+  }
 }

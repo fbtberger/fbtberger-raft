@@ -21,18 +21,17 @@ import org.springframework.context.annotation.Configuration;
  *   }
  * </pre>
  *
- * <p>The application supplies the {@link CommandSubmitter}; this class knows
- * nothing about how a command reaches the cluster. A server node imports
- * {@link ValueIssuerConfiguration} instead, or as well.
+ * <p>The application supplies the {@link CommandSubmitter}; this class knows nothing about how a
+ * command reaches the cluster. A server node imports {@link ValueIssuerConfiguration} instead, or
+ * as well.
  *
- * <p>Spring is a compile-only dependency of this library: importing this class
- * is what requires it.
+ * <p>Spring is a compile-only dependency of this library: importing this class is what requires it.
  */
 @Configuration(proxyBeanMethods = false)
 public class NondeterminismConfiguration {
 
-    @Bean
-    public NondeterminismResolver nondeterminismResolver(CommandSubmitter submitter) {
-        return new NondeterminismResolver(submitter);
-    }
+  @Bean
+  public NondeterminismResolver nondeterminismResolver(CommandSubmitter submitter) {
+    return new NondeterminismResolver(submitter);
+  }
 }

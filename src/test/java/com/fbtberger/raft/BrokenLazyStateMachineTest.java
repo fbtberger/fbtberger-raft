@@ -4,13 +4,12 @@
  */
 package com.fbtberger.raft;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.nio.charset.StandardCharsets;
 import java.util.function.Supplier;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import org.junit.jupiter.api.Test;
 
 /**
  * The negative control: proof that {@link StateMachineCowContract} can actually FAIL.
@@ -25,46 +24,48 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
  *   public Supplier&lt;byte[]&gt; prepareCowSnapshot() { return this::takeSnapshot; }
  * </pre>
  *
- * Fast, correct-looking, and it silently defers serialization until the background thread runs —
- * by which time {@code apply()} has moved the state machine past the index the snapshot claims to
- * be. On restore, those entries get applied a second time.
+ * Fast, correct-looking, and it silently defers serialization until the background thread runs — by
+ * which time {@code apply()} has moved the state machine past the index the snapshot claims to be.
+ * On restore, those entries get applied a second time.
  */
 class BrokenLazyStateMachineTest {
 
-    @Test
-    void aLazySupplierSeesStateFromAfterTheCapture_andTheContractWouldCatchIt() {
-        var sm = new StateMachineCowContract.BrokenLazyStateMachine();
-        sm.apply(set("a", "before"));
+  @Test
+  void aLazySupplierSeesStateFromAfterTheCapture_andTheContractWouldCatchIt() {
+    var sm = new StateMachineCowContract.BrokenLazyStateMachine();
+    sm.apply(set("a", "before"));
 
-        Supplier<byte[]> cow = sm.prepareCowSnapshot();   // "captured" at this index...
-        sm.apply(set("a", "after"));                      // ...but this lands in it anyway
+    Supplier<byte[]> cow = sm.prepareCowSnapshot(); // "captured" at this index...
+    sm.apply(set("a", "after")); // ...but this lands in it anyway
 
-        var restored = new StateMachineCowContract.BrokenLazyStateMachine();
-        restored.restoreSnapshot(cow.get());
+    var restored = new StateMachineCowContract.BrokenLazyStateMachine();
+    restored.restoreSnapshot(cow.get());
 
-        // This is the bug, asserted as a fact: the snapshot contains state the snapshot's own
-        // lastIncludedIndex says it cannot contain.
-        assertEquals("after", restored.get("a"),
-                "the broken machine leaked post-capture state — which is the point of this test");
-        assertNotEquals("before", restored.get("a"));
-    }
+    // This is the bug, asserted as a fact: the snapshot contains state the snapshot's own
+    // lastIncludedIndex says it cannot contain.
+    assertEquals(
+        "after",
+        restored.get("a"),
+        "the broken machine leaked post-capture state — which is the point of this test");
+    assertNotEquals("before", restored.get("a"));
+  }
 
-    @Test
-    void theSameSequenceAgainstAConformingMachineKeepsThePromise() {
-        // Side by side, so the difference is impossible to miss.
-        var sm = new KeyValueStateMachine();
-        sm.apply(set("a", "before"));
+  @Test
+  void theSameSequenceAgainstAConformingMachineKeepsThePromise() {
+    // Side by side, so the difference is impossible to miss.
+    var sm = new KeyValueStateMachine();
+    sm.apply(set("a", "before"));
 
-        Supplier<byte[]> cow = sm.prepareCowSnapshot();
-        sm.apply(set("a", "after"));
+    Supplier<byte[]> cow = sm.prepareCowSnapshot();
+    sm.apply(set("a", "after"));
 
-        var restored = new KeyValueStateMachine();
-        restored.restoreSnapshot(cow.get());
+    var restored = new KeyValueStateMachine();
+    restored.restoreSnapshot(cow.get());
 
-        assertEquals("before", restored.get("a"));
-    }
+    assertEquals("before", restored.get("a"));
+  }
 
-    private static byte[] set(String key, String value) {
-        return ("SET " + key + " " + value).getBytes(StandardCharsets.UTF_8);
-    }
+  private static byte[] set(String key, String value) {
+    return ("SET " + key + " " + value).getBytes(StandardCharsets.UTF_8);
+  }
 }

@@ -15,13 +15,13 @@ import java.nio.file.Path;
  */
 class WalStorageContractTest extends RaftStorageContract {
 
-    @Override
-    protected RaftStorage create(Path dir) {
-        return new WalStorage(new File(dir.toFile(), "wal"));
-    }
+  @Override
+  protected RaftStorage create(Path dir) {
+    return new WalStorage(new File(dir.toFile(), "wal"));
+  }
 
-    @Override
-    protected boolean isDurable() {
-        return true;
-    }
+  @Override
+  protected boolean isDurable() {
+    return true;
+  }
 }
