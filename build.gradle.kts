@@ -13,6 +13,27 @@ plugins {
     // Mutation testing. jacoco above says a line ran; this says whether a test would have
     // noticed had the line been wrong.
     id("info.solidsoft.pitest") version "1.15.0"
+    // Google Java Style, enforced: spotlessCheck is part of `check`, spotlessApply fixes it.
+    id("com.diffplug.spotless") version "8.12.0"
+}
+
+// ── Code style ────────────────────────────────────────────────────────────────
+//
+//   ./gradlew spotlessApply    rewrites the sources to Google Java Style
+//   ./gradlew spotlessCheck    fails the build on any deviation (runs with `check`)
+//
+// google-java-format is pinned: Spotless otherwise picks the formatter by the JVM Gradle runs
+// on (1.28.0 on 17, newer on 21+), and two versions do not always agree on the output. 1.28.0
+// is the last one that still runs on JDK 17.
+// Generated protobuf/gRPC code under build/ is not touched: the target is src/*/java only.
+allprojects {
+    apply(plugin = "com.diffplug.spotless")
+    configure<com.diffplug.gradle.spotless.SpotlessExtension> {
+        java {
+            target("src/*/java/**/*.java")
+            googleJavaFormat("1.28.0")
+        }
+    }
 }
 
 // ── Mutation testing ──────────────────────────────────────────────────────────
