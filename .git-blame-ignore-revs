@@ -1,0 +1,6 @@
+# Commits that git blame should skip. Use with
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub's blame view reads this file on its own.)
+
+# Reformat all Java sources to Google Java Style
+2d98b50725322739cba28fdbf926e1b4769ce164
