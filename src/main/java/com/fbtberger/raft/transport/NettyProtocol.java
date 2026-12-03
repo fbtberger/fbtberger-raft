@@ -18,20 +18,20 @@ package com.fbtberger.raft.transport;
  * </pre>
  */
 final class NettyProtocol {
-    static final byte REQUEST_VOTE_REQ       = 1;
-    static final byte REQUEST_VOTE_RESP      = 2;
-    static final byte APPEND_ENTRIES_REQ     = 3;
-    static final byte APPEND_ENTRIES_RESP    = 4;
-    static final byte INSTALL_SNAPSHOT_REQ   = 5;
-    static final byte INSTALL_SNAPSHOT_RESP  = 6;
-    static final byte PRE_VOTE_REQ           = 7;
-    static final byte PRE_VOTE_RESP          = 8;
-    static final byte TIMEOUT_NOW_REQ        = 9;
-    static final byte TIMEOUT_NOW_RESP       = 10;
-    static final byte READ_INDEX_REQ         = 11;
-    static final byte READ_INDEX_RESP        = 12;
+  static final byte REQUEST_VOTE_REQ = 1;
+  static final byte REQUEST_VOTE_RESP = 2;
+  static final byte APPEND_ENTRIES_REQ = 3;
+  static final byte APPEND_ENTRIES_RESP = 4;
+  static final byte INSTALL_SNAPSHOT_REQ = 5;
+  static final byte INSTALL_SNAPSHOT_RESP = 6;
+  static final byte PRE_VOTE_REQ = 7;
+  static final byte PRE_VOTE_RESP = 8;
+  static final byte TIMEOUT_NOW_REQ = 9;
+  static final byte TIMEOUT_NOW_RESP = 10;
+  static final byte READ_INDEX_REQ = 11;
+  static final byte READ_INDEX_RESP = 12;
 
-    static final int HEADER_BYTES = 1 + 4; // type + reqId
+  static final int HEADER_BYTES = 1 + 4; // type + reqId
 
-    private NettyProtocol() {}
+  private NettyProtocol() {}
 }

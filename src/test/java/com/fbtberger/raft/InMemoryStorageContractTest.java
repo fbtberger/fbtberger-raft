@@ -17,13 +17,13 @@ import java.nio.file.Path;
  */
 class InMemoryStorageContractTest extends RaftStorageContract {
 
-    @Override
-    protected RaftStorage create(Path dir) {
-        return new InMemoryStorage();
-    }
+  @Override
+  protected RaftStorage create(Path dir) {
+    return new InMemoryStorage();
+  }
 
-    @Override
-    protected boolean isDurable() {
-        return false;
-    }
+  @Override
+  protected boolean isDurable() {
+    return false;
+  }
 }

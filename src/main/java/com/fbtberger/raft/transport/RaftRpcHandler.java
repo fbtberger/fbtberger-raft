@@ -19,21 +19,25 @@ import com.fbtberger.raft.proto.TimeoutNowResponse;
 import java.util.concurrent.CompletableFuture;
 
 public interface RaftRpcHandler {
-    RequestVoteResponse handleRequestVote(RequestVoteRequest request);
-    AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request);
-    InstallSnapshotResponse handleInstallSnapshot(InstallSnapshotRequest request);
-    PreVoteResponse handlePreVote(PreVoteRequest request);
-    TimeoutNowResponse handleTimeoutNow(TimeoutNowRequest request);
+  RequestVoteResponse handleRequestVote(RequestVoteRequest request);
 
-    /**
-     * Answers a follower's request for a read index (§6.4). Asynchronous, unlike its
-     * neighbours: the answer needs a heartbeat round, and a handler that blocked for
-     * one would hold a transport thread for every read in flight.
-     *
-     * <p>The default refuses, so a handler that predates follower reads says "not
-     * here" instead of failing to compile or answering something it cannot back.
-     */
-    default CompletableFuture<ReadIndexResponse> handleReadIndex(ReadIndexRequest request) {
-        return CompletableFuture.completedFuture(ReadIndexResponse.getDefaultInstance());
-    }
+  AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request);
+
+  InstallSnapshotResponse handleInstallSnapshot(InstallSnapshotRequest request);
+
+  PreVoteResponse handlePreVote(PreVoteRequest request);
+
+  TimeoutNowResponse handleTimeoutNow(TimeoutNowRequest request);
+
+  /**
+   * Answers a follower's request for a read index (§6.4). Asynchronous, unlike its neighbours: the
+   * answer needs a heartbeat round, and a handler that blocked for one would hold a transport
+   * thread for every read in flight.
+   *
+   * <p>The default refuses, so a handler that predates follower reads says "not here" instead of
+   * failing to compile or answering something it cannot back.
+   */
+  default CompletableFuture<ReadIndexResponse> handleReadIndex(ReadIndexRequest request) {
+    return CompletableFuture.completedFuture(ReadIndexResponse.getDefaultInstance());
+  }
 }

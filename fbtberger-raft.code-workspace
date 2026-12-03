@@ -5,6 +5,14 @@
     }
   ],
   "settings": {
+    // Google Java Style. These Eclipse formatter settings come close to google-java-format;
+    // what the build checks is `./gradlew spotlessApply`, so run that before committing.
+    "java.format.settings.url": "https://raw.githubusercontent.com/google/styleguide/gh-pages/eclipse-java-google-style.xml",
+    "java.format.settings.profile": "GoogleStyle",
+    "[java]": {
+      "editor.tabSize": 2,
+      "editor.rulers": [100]
+    },
     // Java / Gradle
     "java.configuration.updateBuildConfiguration": "automatic",
     "java.compile.nullAnalysis.mode": "automatic",
